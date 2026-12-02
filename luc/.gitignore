@@ -1,0 +1,6 @@
+# Caches written when the code in luc/ runs (Python bytecode, numba, pytest)
+__pycache__/
+*.pyc
+.pytest_cache/
+# Default output folder of luc/full_simulator/demo.py
+full_simulator/output/
