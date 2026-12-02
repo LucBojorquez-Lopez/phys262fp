@@ -17,9 +17,13 @@ The 5 parameters:
 
 Moves. Each attempt picks a move type at random with fixed probabilities:
     flip           one site changes to one of the other two states  (changes N; GC only)
-    local swap     two neighbouring sites exchange states           (conserves N; diffusion)
+    local swap     a site exchanges states with a partner at graph distance swap_d_min..swap_d_max
+                   (number of bonds on the shortest path; default 1..1 = nearest neighbours)
+                                                                    (conserves N; diffusion/hopping)
     nonlocal swap  two random sites exchange states                 (conserves N; equilibrium only)
 1 sweep = N attempted moves, N = n_rows * n_cols. Acceptance: min(1, exp(-dE / T)).
+The honeycomb is bipartite: a swap over an even distance never changes sublattice, so swaps
+at one even distance alone cannot equilibrate a canonical run (run() refuses that case).
 
 Lattice: brick-wall storage of the honeycomb, as in latticemodel.py, periodic in both
 directions. n_rows and n_cols must be even. Site (r, c) has flat index r * n_cols + c and
@@ -76,6 +80,12 @@ class Params:
     p_local_swap: float = 0.5
     p_nonlocal_swap: float = 0.0
 
+    # Partners for local swaps: sites at graph distance swap_d_min..swap_d_max from the chosen
+    # site (bonds on the shortest path). (1, 1) = nearest neighbours; (d, d) = exactly d;
+    # (1, d) = anything within d.
+    swap_d_min: int = 1
+    swap_d_max: int = 1
+
     # Run length and recording, all in sweeps
     equil_sweeps: int = 2000      # first part of the run; excluded from averages and histograms
     measure_sweeps: int = 10000   # averages and histograms come from this part
@@ -111,6 +121,13 @@ def validate(p):
         raise ValueError("need measure_sweeps > 0, sample_every > 0, equil_sweeps >= 0")
     if p.n_rows % p.box or p.n_cols % p.box:
         raise ValueError("box must divide n_rows and n_cols")
+    if not 1 <= p.swap_d_min <= p.swap_d_max:
+        raise ValueError("need 1 <= swap_d_min <= swap_d_max")
+    if (p.ensemble == "canonical" and p.p_nonlocal_swap == 0
+            and p.swap_d_min == p.swap_d_max and p.swap_d_min % 2 == 0):
+        raise ValueError("swaps over one even distance never change sublattice (the honeycomb "
+                         "is bipartite), so a canonical run with only these swaps cannot "
+                         "equilibrate: include an odd distance or some nonlocal swaps")
 
 
 def energy_tables(p):
@@ -224,8 +241,88 @@ def delta_swap(i, j, s, nbr, V):
 
 
 @njit(cache=True)
-def mc_sweeps(s, nbr, V, h, beta, p_flip, p_local, n_sweeps, counts, acc):
+def _bfs(nbr, src, d_max, dist, queue):
+    """Breadth-first search from src up to depth d_max. Visited sites end up in
+    queue[:n] (in BFS order) with their graph distance in dist; returns n.
+    dist must be -1 everywhere on entry; the caller resets the visited entries."""
+    head, tail = 0, 1
+    queue[0] = src
+    dist[src] = 0
+    while head < tail:
+        u = queue[head]
+        head += 1
+        if dist[u] == d_max:
+            continue
+        for k in range(3):
+            v = nbr[u, k]
+            if dist[v] < 0:
+                dist[v] = dist[u] + 1
+                queue[tail] = v
+                tail += 1
+    return tail
+
+
+@njit(cache=True)
+def swap_partner_table(nbr, d_min, d_max):
+    """Partners of every site at graph distance d_min..d_max, as a CSR table:
+    the partners of site i are idx[ptr[i]:ptr[i+1]], in BFS order (so for d = 1 they
+    come in the same order as nbr[i])."""
+    N = nbr.shape[0]
+    dist = -np.ones(N, np.int64)
+    queue = np.empty(N, np.int64)
+    ptr = np.zeros(N + 1, np.int64)
+    for i in range(N):                                   # pass 1: count
+        n = _bfs(nbr, i, d_max, dist, queue)
+        c = 0
+        for q in range(n):
+            if dist[queue[q]] >= d_min:
+                c += 1
+            dist[queue[q]] = -1
+        ptr[i + 1] = ptr[i] + c
+    idx = np.empty(ptr[N], np.int64)
+    for i in range(N):                                   # pass 2: fill
+        n = _bfs(nbr, i, d_max, dist, queue)
+        pos = ptr[i]
+        for q in range(n):
+            u = queue[q]
+            if dist[u] >= d_min:
+                idx[pos] = u
+                pos += 1
+            dist[u] = -1
+    return ptr, idx
+
+
+@njit(cache=True)
+def n_components(ptr, idx):
+    """Number of connected pieces of the graph whose edges join each site to its partners.
+    Swaps alone can only reach every arrangement if this is 1."""
+    N = ptr.shape[0] - 1
+    comp = -np.ones(N, np.int64)
+    stack = np.empty(N, np.int64)
+    nc = 0
+    for s0 in range(N):
+        if comp[s0] >= 0:
+            continue
+        top = 1
+        stack[0] = s0
+        comp[s0] = nc
+        while top > 0:
+            top -= 1
+            u = stack[top]
+            for q in range(ptr[u], ptr[u + 1]):
+                v = idx[q]
+                if comp[v] < 0:
+                    comp[v] = nc
+                    stack[top] = v
+                    top += 1
+        nc += 1
+    return nc
+
+
+@njit(cache=True)
+def mc_sweeps(s, nbr, part_ptr, part_idx, V, h, beta, p_flip, p_local, n_sweeps, counts, acc):
     """Run n_sweeps sweeps (N attempts each); s and counts are updated in place.
+    Local swaps pick the partner uniformly from part_idx[part_ptr[i]:part_ptr[i+1]].
 
     acc[move, 0] = attempted, acc[move, 1] = null (the two sites already had the same
     state, so nothing could change), acc[move, 2] = accepted; move 0/1/2 = flip/local/nonlocal.
@@ -253,7 +350,7 @@ def mc_sweeps(s, nbr, V, h, beta, p_flip, p_local, n_sweeps, counts, acc):
             i = np.random.randint(0, N)
             if u < cut_local:
                 move = 1
-                j = nbr[i, np.random.randint(0, 3)]
+                j = part_idx[part_ptr[i] + np.random.randint(0, part_ptr[i + 1] - part_ptr[i])]
             else:
                 move = 2
                 j = np.random.randint(0, N)
@@ -317,6 +414,16 @@ def run(p, verbose=True):
     lat = build_lattice(p.n_rows, p.n_cols)
     N = p.n_rows * p.n_cols
     V, h = energy_tables(p)
+    part_ptr, part_idx = swap_partner_table(lat.nbr, p.swap_d_min, p.swap_d_max)
+    if p.p_local_swap > 0:
+        if np.diff(part_ptr).min() == 0:
+            raise ValueError(f"no sites at distance {p.swap_d_min}..{p.swap_d_max} on a "
+                             f"{p.n_rows}x{p.n_cols} lattice")
+        if (p.ensemble == "canonical" and p.p_nonlocal_swap == 0
+                and n_components(part_ptr, part_idx) > 1):
+            raise ValueError("local swaps at this distance split the lattice into separate "
+                             "pieces, so a canonical run cannot equilibrate: widen the "
+                             "distance range or add nonlocal swaps")
     rng = np.random.default_rng(p.seed)
     s = initial_state(p, rng)
     seed_numba(p.seed)
@@ -336,12 +443,13 @@ def run(p, verbose=True):
     box_hist = np.zeros((p.box ** 2 + 1, p.box ** 2 + 1), dtype=np.int64)
 
     # Compile the kernels before timing (zero sweeps and a throwaway histogram change nothing).
-    mc_sweeps(s, lat.nbr, V, h, beta, p.p_flip, p.p_local_swap, 0, counts, acc)
+    mc_sweeps(s, lat.nbr, part_ptr, part_idx, V, h, beta, p.p_flip, p.p_local_swap, 0,
+              counts, acc)
     add_box_counts(s, p.n_rows, p.n_cols, p.box, np.zeros_like(box_hist))
 
     t0 = time.time()
     for k in range(1, n_samples):
-        En += mc_sweeps(s, lat.nbr, V, h, beta, p.p_flip, p.p_local_swap,
+        En += mc_sweeps(s, lat.nbr, part_ptr, part_idx, V, h, beta, p.p_flip, p.p_local_swap,
                         p.sample_every, counts, acc)
         sweep = sample_sweeps[k]
         energy[k], fractions[k] = En / N, counts / N

@@ -5,6 +5,17 @@ Each entry records who decided. "Ising Agent (default)" means I picked a sensibl
 
 ---
 
+## D-014: Swaps at distance d
+- **Date:** 2026-12-02
+- **Decision:**
+  - **Partners:** local swaps pick a partner uniformly among the sites at graph distance `swap_d_min`…`swap_d_max` (bonds on the shortest path). (1, 1) = nearest neighbours (default, bit-identical to before), (d, d) = exactly d, (1, d) = within d. The partner table is CSR, built by BFS.
+  - **Proposal:** symmetric, because the partner sets are geometric and the relation is symmetric, so no Hastings correction is needed.
+  - **Guards:** `validate()` refuses canonical runs whose only swaps are at one even distance (bipartite lattice: the sublattice compositions freeze). `run()` refuses any canonical run whose swap graph is disconnected; example: 4×2 with exactly-3 swaps splits into 4 pieces.
+  - **Distance measure:** graph distance, not Euclidean.
+- **Why:** Luc asked for swaps at distance d. Graph distance matches "d hops" for kinetics.
+- **Decided by:** Luc (the feature); Ising Agent (default) for graph distance and the min/max interface. Euclidean distance would be easy to add.
+- **Status:** active
+
 ## D-013: Parallel sweep design (`luc/full_simulator/sweep.py`)
 - **Date:** 2026-12-02
 - **Decision:**
@@ -92,7 +103,7 @@ Each entry records who decided. "Ising Agent (default)" means I picked a sensibl
 - **Date:** 2026-12-02
 - **Decision:** The folder goes into the shared repo; Luc will prepare a commit later.
 - **Decided by:** Luc
-- **Status:** active
+- **Status:** done. Luc committed `luc/` in `d5b16f3` ("ok pushing").
 
 ## D-004: Project scope
 - **Date:** 2026-12-02

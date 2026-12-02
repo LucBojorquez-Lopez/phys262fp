@@ -45,6 +45,14 @@ A second agent might join later (unlikely). If so, coordinate through these boar
 - **Tests:** 9 tests, about 37 s, `python test_full_simulator.py` or pytest. All passed on 2026-12-02. pytest prints about 14 pyparsing deprecation warnings from matplotlib internals; they are harmless.
 - **Speed:** about 110–160 ns per attempted move, 2 ms per sweep at 128×128. That is roughly 1.7× faster per move than `abv_mc.py`.
 - **Gotcha:** don't judge MC histograms against an independent-sample baseline. Slow-mixing chains fail that baseline even when the sampler is correct (D-011).
+- **Distance-d swaps (D-014):**
+  - Parameters `swap_d_min`, `swap_d_max` (graph distance); kernel signature `mc_sweeps(s, nbr, part_ptr, part_idx, V, h, beta, ...)`.
+  - Helpers: `swap_partner_table(nbr, dmin, dmax)`, `n_components(ptr, idx)`.
+  - Shell d has 3d sites until it wraps around the torus.
+  - Even single distances are non-ergodic in canonical runs (bipartite lattice).
+  - Speed: 120–275 ns/attempt depending on range.
+- **Tests:** 12 in `test_full_simulator.py` + 4 in `test_sweep.py`, about 46 s total under pytest.
+- **`luc/` is tracked in git** since Luc's commit `d5b16f3`, so `git status` now shows our edits as ` M`.
 - **Per-run observables:** `run()` also returns `heat_capacity` = N·Var(E/N)/T² and `composition_fluct` = N·Var(x_a) (added 2026-12-02 for scans).
 - **`sweep.py` (D-013):**
   - Functions: `grid(base, {field: values, (f1, f2): [(v1, v2), ...]})`, `ternary_grid(1/n)`, `run_sweep(jobs, out_dir, replicas, n_workers)`, `load_summary`, `load_run`.

@@ -4,7 +4,7 @@ Short list of what the Ising Agent is doing now. Luc: read freely; edit if you w
 Updated: 2026-12-02
 
 ## Now
-- Nothing in progress. `luc/full_simulator/` now includes parallel sweeps (`sweep.py`); all 13 tests pass.
+- Nothing in progress. Swaps at distance d (D-014) are added; all 16 tests pass. The changes are uncommitted, for Luc to review and commit.
 
 ## Waiting on Luc
 1. Kinetics: Luc is thinking about how kinetics can be recovered at all (D-012). Still to decide: the rate model and the time unit (T-007).
@@ -24,6 +24,10 @@ Updated: 2026-12-02
   - 4 new tests;
   - the simulator now also reports heat capacity and composition fluctuations;
   - scaling measured: 13 workers = 9×.
+- 2026-12-02: added swaps at graph distance d (D-014):
+  - exact-enumeration tests for d ranges in both ensembles;
+  - ergodicity guards for even distances and disconnected swap graphs;
+  - the default (1, 1) reproduces earlier results bit for bit.
 
 ## Scratch files (temporary; lost on reboot)
 Session scratchpad: `/tmp/claude-1000/-home-bojorquezluc-Harvard-phys262fp/d0316f67-03b7-46e4-b5fc-b121a9d37c33/scratchpad/`

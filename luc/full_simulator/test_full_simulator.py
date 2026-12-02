@@ -32,8 +32,8 @@ MAX_STATES_PER_CONFIG_TEST = 10_000   # larger state spaces are too sparsely vis
 # =============================================================================
 
 @njit
-def sample_chain(s, nbr, V, h, beta, p_flip, p_local, n_samples, sweeps_per_sample,
-                 E0, counts, acc, weights):
+def sample_chain(s, nbr, part_ptr, part_idx, V, h, beta, p_flip, p_local, n_samples,
+                 sweeps_per_sample, E0, counts, acc, weights):
     """Run the chain. After every `sweeps_per_sample` sweeps, record the energy, N_G,
     N_P and the configuration index sum_i s_i * weights_i."""
     En = E0
@@ -42,7 +42,8 @@ def sample_chain(s, nbr, V, h, beta, p_flip, p_local, n_samples, sweeps_per_samp
     nP = np.empty(n_samples)
     idx = np.empty(n_samples, np.int64)
     for k in range(n_samples):
-        En += mc_sweeps(s, nbr, V, h, beta, p_flip, p_local, sweeps_per_sample, counts, acc)
+        En += mc_sweeps(s, nbr, part_ptr, part_idx, V, h, beta, p_flip, p_local,
+                        sweeps_per_sample, counts, acc)
         Es[k] = En
         nG[k] = counts[0]
         nP[k] = counts[1]
@@ -87,14 +88,15 @@ def exact(confs, lat, V, h, T):
     return w, {"E": w @ En, "N_G": w @ (confs == fs.G).sum(1), "N_P": w @ (confs == fs.P).sum(1)}
 
 
-def mc(lat, V, h, T, p_flip, p_local, s0, n_samples, sweeps_per_sample, seed):
+def mc(lat, V, h, T, p_flip, p_local, s0, n_samples, sweeps_per_sample, seed, d_range=(1, 1)):
     """Monte Carlo samples (E, N_G, N_P, configuration index) from the repo kernel."""
     s = s0.copy()
     fs.seed_numba(seed)
     counts = np.bincount(s, minlength=3).astype(np.int64)
     acc = np.zeros((3, 3), np.int64)
     E0 = fs.total_energy(s, lat.bonds, V, h)
-    Es, nG, nP, idx = sample_chain(s, lat.nbr, V, h, 1.0 / T, p_flip, p_local, n_samples,
+    ptr, pidx = fs.swap_partner_table(lat.nbr, *d_range)
+    Es, nG, nP, idx = sample_chain(s, lat.nbr, ptr, pidx, V, h, 1.0 / T, p_flip, p_local, n_samples,
                                    sweeps_per_sample, E0, counts, acc,
                                    config_weights(len(s)))
     assert abs(Es[-1] - fs.total_energy(s, lat.bonds, V, h)) < 1e-9, "running energy drifted"
@@ -345,6 +347,118 @@ def test_plotting_smoke():
     print("plotting: summary figure renders")
 
 
+def python_bfs_distances(nbr, src):
+    """Independent (pure Python) graph distances from src to every site."""
+    dist = {int(src): 0}
+    frontier = [int(src)]
+    while frontier:
+        nxt = []
+        for u in frontier:
+            for v in nbr[u]:
+                if int(v) not in dist:
+                    dist[int(v)] = dist[u] + 1
+                    nxt.append(int(v))
+        frontier = nxt
+    return dist
+
+
+def test_swap_partners():
+    lat = fs.build_lattice(16, 16)
+    N = lat.nbr.shape[0]
+    ptr, idx = fs.swap_partner_table(lat.nbr, 1, 1)
+    assert np.array_equal(idx.reshape(N, 3), lat.nbr)          # d = 1: same order as nbr
+    for d_min, d_max in [(2, 2), (3, 3), (1, 4), (2, 5)]:
+        ptr, idx = fs.swap_partner_table(lat.nbr, d_min, d_max)
+        expected_size = sum(3 * d for d in range(d_min, d_max + 1))   # shell d has 3d sites
+        assert np.all(np.diff(ptr) == expected_size), (d_min, d_max)
+        for i in (0, 1, 37, 200, N - 1):
+            dist = python_bfs_distances(lat.nbr, i)
+            want = {j for j, d in dist.items() if d_min <= d <= d_max}
+            assert set(idx[ptr[i]:ptr[i + 1]].tolist()) == want
+        pairs = {(i, int(j)) for i in range(N) for j in idx[ptr[i]:ptr[i + 1]]}
+        assert all((j, i) in pairs for i, j in pairs)            # symmetric relation
+    # bipartite: one even distance splits the lattice into the two sublattices
+    assert fs.n_components(*fs.swap_partner_table(lat.nbr, 2, 2)) == 2
+    assert fs.n_components(*fs.swap_partner_table(lat.nbr, 3, 3)) == 1
+    assert fs.n_components(*fs.swap_partner_table(lat.nbr, 1, 2)) == 1
+    print("swap partners: match an independent BFS; shell d has 3d sites; relation symmetric; "
+          "exactly-2 swaps split the lattice into its two sublattices")
+
+
+def test_even_distance_freezes_sublattices():
+    """Why validate() refuses exactly-even-distance swaps in canonical runs: they conserve
+    the number of each species on each sublattice."""
+    rng = np.random.default_rng(6)
+    lat = fs.build_lattice(16, 16)
+    N = lat.nbr.shape[0]
+    sub = (np.arange(N) // 16 + np.arange(N) % 16) % 2
+    s = rng.integers(0, 3, N).astype(np.int8)
+    before = [int(np.sum((s == a) & (sub == 0))) for a in range(3)]
+    ptr, idx = fs.swap_partner_table(lat.nbr, 2, 2)
+    V, h = standard_tables(-0.4, -0.7, ensemble="canonical")
+    acc = np.zeros((3, 3), np.int64)
+    fs.seed_numba(1)
+    fs.mc_sweeps(s, lat.nbr, ptr, idx, V, h, 1.0, 0.0, 1.0, 200,
+                 np.bincount(s, minlength=3).astype(np.int64), acc)
+    after = [int(np.sum((s == a) & (sub == 0))) for a in range(3)]
+    assert acc[1, 2] > 1000 and before == after
+    print(f"even-distance swaps: {acc[1, 2]} accepted swaps, species counts on sublattice A "
+          f"unchanged {before} -> {after}")
+
+
+def test_exact_distance_swaps():
+    """Swaps at distance d > 1 sample the same distributions (exact enumeration)."""
+    rng = np.random.default_rng(7)
+    worst_z = 0.0
+    V, h = standard_tables(-0.4, -0.7, ensemble="canonical")
+    cases = [("4x4, 6 G / 3 P / 7 E, T=0.6", (4, 4), (6, 3), 0.6, [(1, 2), (3, 3), (1, 3)]),
+             # on the 8-site torus, exactly-3 swaps pair each site with a single partner
+             # (4 separate pieces), so only ranges that connect the lattice are used there
+             ("4x2, 3 G / 2 P / 3 E, T=0.8", (4, 2), (3, 2), 0.8, [(1, 2), (1, 3)])]
+    for label, (n_rows, n_cols), (nG, nP), T, d_ranges in cases:
+        lat = fs.build_lattice(n_rows, n_cols)
+        N = n_rows * n_cols
+        confs = canonical_configs(N, nG, nP)
+        w, ex = exact(confs, lat, V, h, T)
+        conf_index = confs.astype(np.int64) @ config_weights(N)
+        order = np.argsort(conf_index)
+        conf_index, w = conf_index[order], w[order]
+        s0 = confs[rng.integers(len(confs))].copy()
+        print(f"  canonical, {label}, local swaps only:")
+        for k, d_range in enumerate(d_ranges):
+            assert fs.n_components(*fs.swap_partner_table(lat.nbr, *d_range)) == 1
+            obs, idx = mc(lat, V, h, T, 0.0, 1.0, s0, 300_000, 2, seed=300 + k, d_range=d_range)
+            zE = z_score(obs["E"], ex["E"])
+            worst_z = max(worst_z, abs(zE))
+            print(f"    distance {d_range[0]}..{d_range[1]}:  z(E) = {zE:+5.2f}")
+            assert abs(zE) < Z_MAX, (label, d_range, zE)
+            if len(confs) <= MAX_STATES_PER_CONFIG_TEST:
+                ok, msg = check_configs(idx, conf_index, w)
+                print(f"    {'':16s}{msg}")
+                assert ok, (label, d_range, msg)
+    try:                                       # and run() refuses the disconnected case
+        fs.run(fs.Params(n_rows=4, n_cols=2, box=2, ensemble="canonical", p_flip=0.0,
+                         p_local_swap=1.0, swap_d_min=3, swap_d_max=3, x_G=0.375, x_P=0.25,
+                         equil_sweeps=0, measure_sweeps=10, snapshot_every=10, check_every=10),
+               verbose=False)
+        raise AssertionError("run() accepted swaps that split the lattice")
+    except ValueError:
+        pass
+    lat = fs.build_lattice(4, 2)
+    Vg, hg = standard_tables(-0.4, -0.7, 0.9, 1.2)
+    confs = all_configs(8)
+    w, ex = exact(confs, lat, Vg, hg, 0.7)
+    print("  grand canonical, 4x2, T=0.7, flips + swaps at distance exactly 2:")
+    obs, idx = mc(lat, Vg, hg, 0.7, 0.5, 0.5, rng.integers(0, 3, 8).astype(np.int8),
+                  1_000_000, 2, seed=310, d_range=(2, 2))
+    z = {name: z_score(obs[name], ex[name]) for name in ex}
+    worst_z = max(worst_z, *map(abs, z.values()))
+    ok, msg = check_configs(idx, np.arange(len(confs)), w)
+    print(f"    z(E, N_G, N_P) = ({z['E']:+5.2f}, {z['N_G']:+5.2f}, {z['N_P']:+5.2f});  {msg}")
+    assert max(map(abs, z.values())) < Z_MAX and ok
+    print(f"distance-d swaps vs exact enumeration: all pass (worst |z| of averages = {worst_z:.2f})")
+
+
 def test_validation():
     bad = [dict(ensemble="canonical", p_flip=0.5),
            dict(p_flip=0.0, p_local_swap=1.0),
@@ -352,7 +466,11 @@ def test_validation():
            dict(p_flip=0.5, p_local_swap=0.6),
            dict(box=7),
            dict(x_G=0.7, x_P=0.4),
-           dict(T=0.0)]
+           dict(T=0.0),
+           dict(swap_d_min=0),
+           dict(swap_d_min=3, swap_d_max=2),
+           # exactly-even-distance swaps alone never change sublattice (bipartite lattice)
+           dict(ensemble="canonical", p_flip=0.0, p_local_swap=1.0, swap_d_min=2, swap_d_max=2)]
     for kw in bad:
         try:
             fs.validate(fs.Params(**kw))
@@ -364,9 +482,10 @@ def test_validation():
 
 if __name__ == "__main__":
     t_all = time.time()
-    for test in (test_geometry, test_energy_changes, test_box_histogram, test_validation,
-                 test_run_driver, test_plotting_smoke, test_noninteracting_limit,
-                 test_exact_grand_canonical, test_exact_canonical):
+    for test in (test_geometry, test_swap_partners, test_energy_changes, test_box_histogram,
+                 test_validation, test_even_distance_freezes_sublattices, test_run_driver,
+                 test_plotting_smoke, test_noninteracting_limit, test_exact_grand_canonical,
+                 test_exact_canonical, test_exact_distance_swaps):
         t0 = time.time()
         test()
         print(f"  [{test.__name__} passed in {time.time() - t0:.1f} s]\n")

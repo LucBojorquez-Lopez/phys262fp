@@ -36,8 +36,13 @@ Every attempt picks a move type at random with the probabilities `p_flip`, `p_lo
 | Move | What it does | Use |
 |---|---|---|
 | flip | one site changes to one of the other two states | grand canonical only (required there) |
-| local swap | two neighbouring sites exchange states | both ensembles; physical diffusion |
+| local swap | a site exchanges states with a partner at graph distance `swap_d_min`…`swap_d_max` (default 1…1, nearest neighbours) | both ensembles; diffusion or longer hops |
 | nonlocal swap | two random sites exchange states | both ensembles; fastest equilibration, but MC time means nothing |
+
+**Swap distance.** The distance is the number of bonds on the shortest path between two sites. On the infinite honeycomb there are 3d sites at distance d.
+- `(swap_d_min, swap_d_max) = (d, d)` means exactly d; `(1, d)` means anything within d. The partner is picked uniformly from that set.
+- **Even distances:** the honeycomb is bipartite, so a swap over an even distance never moves a particle to the other sublattice. Swaps at one even distance alone would freeze each sublattice's composition, so a canonical run with only those is refused. `run()` also refuses any canonical run whose swaps don't connect the whole lattice.
+- **Lattice size:** keep d well below the lattice size. Otherwise the distance shells wrap around the periodic cell; on 8×8, distance 4 has 11 sites instead of 12.
 
 - For **equilibrium** properties, any mix gives the same results; choose the fastest one.
 - For **kinetics** (how the system evolves in time):

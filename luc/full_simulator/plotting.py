@@ -49,7 +49,11 @@ def describe(params):
         rest = f"x_G = {p['x_G']:.2f}, x_P = {p['x_P']:.2f}"
     else:
         rest = f"h_G = {_fmt(p['h_G'])}, h_P = {_fmt(p['h_P'])}"
-    return f"{p['ensemble'].replace('_', ' ')}   {common}   {rest}   T = {_fmt(p['T'])}"
+    text = f"{p['ensemble'].replace('_', ' ')}   {common}   {rest}   T = {_fmt(p['T'])}"
+    d_min, d_max = p.get("swap_d_min", 1), p.get("swap_d_max", 1)
+    if p["p_local_swap"] > 0 and (d_min, d_max) != (1, 1):
+        text += f"   swaps at distance {d_min}" + (f"–{d_max}" if d_max != d_min else "")
+    return text
 
 
 # =============================================================================
