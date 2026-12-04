@@ -5,6 +5,101 @@ Each entry records who decided. "Ising Agent (default)" means I picked a sensibl
 
 ---
 
+## D-019: Day-mode resume of the overnight sweep
+- **Date:** 2026-12-04, 10:41
+- **Decision:** resume `overnight.py` on the same output folder with `--workers 8 --deadline 18:00`.
+  - It continues where it stopped: the rest of B0, then A1, then B1.
+  - The 18:00 deadline only stops new runs from starting, so the machine is free by evening even if the sweep is not done. Expected finish at 8 workers: about 4–5 h, so mid-afternoon.
+- **Why:** Luc asked to resume in day mode with 8 cores.
+  - The earlier runs were stopped by two restarts of the WSL instance (about 03:29, and 10:20–10:39), not by our code.
+  - Most likely trigger: the last WSL session ending (VS Code disconnect) or the PC sleeping.
+- **How to change:** stop it with `kill -- -$(cat output/overnight_2026-12-04/pid)` (launcher and workers; unfinished runs are redone on the next resume). Restart with another `--workers` or `--deadline`.
+- **Decided by:** Luc (resume, 8 cores); Ising Agent (default: the 18:00 deadline).
+- **Status:** active.
+  - Paused 14:00 at Luc's request (moving the machine).
+  - Resumed 15:21 with Luc's OK ("we may resume with 8 cores"), with the same options: launcher PID 10583, B1 left (4332 runs), ETA about 17:30.
+  - The deadline stays at 18:00. If the machine slows the run, the last runs may not start before 18:00; they would wait for the next resume.
+
+## D-018: Conventions for analysing tonight's sweep (all reversible)
+- **Date:** 2026-12-04
+- **Decision.** Each choice lives in code as a named constant or function, so it can be changed and the analysis re-run (cached observables make that cheap).
+  1. **Observables come from snapshots in the measurement window only** (after `equil_sweeps`): 20 snapshots per run. See `observables.run_observables`.
+  2. **Normalized agreement:** A* = (A/3 − Σx²)/(1 − Σx²). It is 0 for random arrangements, 1 when no bond joins different species, and negative for alternation. See `observables.Observer`.
+  3. **Structure factor:** the largest value over the two longest wavelengths, k = (2π/Lx, 0) and (0, 2π/Ly). It is normalized by the ideal-slab value sin²(πx)/π². See `Observer.__init__`.
+  4. **Alternation measure (revised at 01:50):**
+     - **Box-local:** sublattice order measured within 8×8 boxes, minus a shuffled-snapshot baseline, divided by (min(1, 2x) − baseline). Take the largest over species with x ≥ 0.05. See `analyze_overnight.alternation(local=True)`, `MIN_FRACTION`, and `Observer(box=8)`.
+     - **Why box-local:** at T = 0.15 the lattice freezes into antiphase domains, which cancel in the global sublattice order. Example at 50:50 G/P: A* = −0.98 (locally perfect) but global order only 0.05–0.47.
+     - **Global measure:** kept as `alternation_global`.
+     - **Why a separate measure at all:** A* misses alternation when many sites are empty. With x = (0.4, 0.4, 0.2), perfect G/P alternation gives only A* ≈ −0.25.
+  5. **Order thresholds:** segregated if A* ≥ 0.5; alternating if the alternation measure ≥ 0.5 (`analyze_overnight.THRESHOLD`). The onset temperature is interpolated linearly to the 0.5 crossing.
+  6. **Drift flag:** |z| > 3 between the two halves of the measurement window, using block errors (`observables.drift_z`).
+  7. **Grand canonical hysteresis flag:** the three starts end with x_E or x_G differing by more than 0.1 (`analyze_overnight.gc_figures`).
+  8. ~~**Validation:** binary edges at 50:50 against T_c = 0.3797·|ε|. The observed value is where the relevant order measure crosses 0.5. This is a rough finite-size check, not a precise estimate of T_c.~~ Superseded by item 11.
+  9. **Snapshot mosaics** draw each configuration as an image, one pixel per site in the brick-wall index layout (`_state_image`). One dot per site came out washed out at mosaic size. The half-site honeycomb offsets are not visible at that scale.
+  10. **Default mosaic couplings:** `MOSAIC_COUPLINGS` = (V_GP, V_PP) ∈ {(−1.5, −1), (−1, −1), (0, −1), (−0.5, 1), (1, 0)}, chosen to span the behaviours (alternation, identical G/P, segregation, repulsive P–P, repulsive G–P). Any others via `--mosaic V_GP,V_PP ...`.
+  11. **Validation against the exact solution (revised 03:00; replaces item 8).**
+      - A binary edge at 50:50 is exactly a zero-field honeycomb Ising model with J = ε/4, and there A* equals the Ising nearest-neighbour correlation. That correlation is known exactly for all T: `analyze_overnight.honeycomb_nn_corr`, checked against u(T_c) = 4/(3√3) = 0.7698 and the high- and low-T series.
+      - **Consequence:** the A* = 0.5 crossing lies at **1.326 T_c**, not at T_c. A* is a short-range quantity and stays large just above T_c. So the old check (0.5 crossing vs T_c) had a built-in 33% offset.
+      - **The check now has two parts:**
+        - every binary-edge run's A* against the exact curve (data collapse vs T/T_c, figure `validation_binary_edges.png`);
+        - the observed crossing against the exact crossing, both interpolated on the same coarse T grid (`T_cross_obs` vs `T_cross_grid` in the CSV).
+  12. **Threshold is adjustable:** `analyze_overnight.py --threshold X` (default 0.5). A non-default value writes its tables and figures to `analysis/threshold_X/`, and the observables cache is reused.
+      - X = 0.7698 (`U_C`) makes the A* onset coincide with T_c on the binary edges.
+      - I kept 0.5 as the default. Inside the ternary triangle both coexisting phases can be mixtures, so A* may never reach 0.77 even when there is phase separation; 0.5 gives fewer false negatives.
+      - **Read the 0.5 maps as "onset of strong short-range order"**, which lies about 1.3× above the transition on the binary edges.
+  13. **A third criterion: "segregation of at least one species"** (`seg_species` = max over species with x ≥ 0.05 of the per-species score A*_X = (A_X/3 − x_X)/(1 − x_X); added 03:14).
+      - **Why:** A* is exactly the weighted mean of the A*_X (weights x_X(1 − x_X)), and it counts G–P contacts as disagreement. So it misses phase separation when a coexisting phase is itself a mixture.
+        - Seen in the data at T = 0.3: with V_GP = V_PP = −1 (G and P interchangeable), a dense G+P slab next to an empty slab reads A* = 0.30–0.61.
+        - With V_GP = −1.5, an alternating GP compound next to a vacancy droplet reads A* ≈ 0.
+        - `test_species_segregation` reproduces this: A* = 0.47 vs max_X A*_X = 0.95.
+      - **Output:** an extra onset map, `canonical_onset_segsp.png`.
+      - **A* stays the primary measure**, as Luc's score; the new one is complementary.
+      - **Reversible:** drop "T_segsp" from `canonical_figures`.
+  14. **Grand canonical figure shows phases, not just A*** (`grand_canonical_phases_T<T>.png`, `gc_phase`, `gc_points`; 03:17). It replaces the A*-only map from 01:58.
+      - **Why:** at low T most grand canonical points end nearly pure, where A* is undefined or noise. A letter tells more.
+      - **Each (h_G, h_P) cell shows the state of each of the 3 starts:**
+        - G, P or E when that species fills more than `PURE_FRACTION` = 95% of sites;
+        - "a" alternating (alternation ≥ threshold);
+        - "s" two phases share the box (seg_species ≥ threshold);
+        - unlabelled: disordered mixture.
+      - Disagreeing starts are written as "E/a" and so on.
+      - **Colour = mean A*** only where all starts end in the same mixed state. A mean over different states would mislead.
+      - **Frame = hysteresis:** the compositions of the starts differ by more than `HYSTERESIS_SPREAD` = 0.1 (as before).
+      - **Panel layout as in the canonical maps:** columns V_GP, top row V_PP = −1.
+      - **First data check (T = 0.25, V_GP = −2):** "E/a" sits exactly where the T = 0 grand potentials of the empty lattice and the GP compound are equal (h_G = h_P = 3).
+- **Decided by:** Ising Agent (default). Luc to review in the morning.
+- **Status:** active
+
+## D-017: Post-compaction hook
+- **Date:** 2026-12-04
+- **Decision:**
+  - `.claude/settings.local.json` holds a SessionStart hook (matcher `compact|resume`) that runs `luc/claude-mem/post_compaction_hook.py`. The script prints `compaction_board.md` into the agent's context.
+  - The settings file is git-ignored by Luc's global git config.
+  - A memory pointer (`overnight-run-2026-12-04`) is the backup.
+- **Why:** Luc leaves the session running overnight, with many autocompactions expected. He asked for a compaction board with a post-compaction message.
+- **Decided by:** Luc asked for it; mechanism chosen by the Ising Agent (default).
+- **Status:** active. Luc may need to open `/hooks` once so the new settings file is loaded.
+
+## D-016: Overnight protocol, as run
+- **Date:** 2026-12-04, launched 01:33 EST
+- **Decision:**
+  - **Grid:**
+    - V_GP ∈ {−2, −1.5, −1, −0.5, 0, 0.5, 1}; V_PP ∈ {−1, −0.5, 0, 0.5, 1}. Ranges are exploratory and wider than the draft, because Luc wants to see where order appears and where it doesn't.
+    - Canonical: 9 temperatures × 25 compositions.
+    - Grand canonical: 4 temperatures × 5×5 values of (h_G, h_P) × 3 starts.
+  - **Size:** 18 375 runs on a 64×64 lattice, run coarse-first in 4 passes with a deadline of 08:20.
+  - **Observables:** computed afterwards from snapshots (every 500 sweeps), not inside the simulator. That avoided changing tested code at 01:30 and launched the run right away.
+- **Decided by:**
+  - Luc: the window 01:30–08:30, 64×64, 3 grand canonical starts, the observable list, exploratory ranges.
+  - Ising Agent: the exact grid values, post-hoc observables, the pass order.
+- **Status:** running. Details in `overnight_protocol.md` and `compaction_board.md`.
+
+## D-015: 14 parallel workers
+- **Date:** 2026-12-04
+- **Decision:** use at most 14 of the 16 hardware threads, leaving 2 for the system and for the agent's own work. `sweep.DEFAULT_WORKERS` = cpu_count − 2.
+- **Decided by:** Luc
+- **Status:** active
+
 ## D-014: Swaps at distance d
 - **Date:** 2026-12-02
 - **Decision:**

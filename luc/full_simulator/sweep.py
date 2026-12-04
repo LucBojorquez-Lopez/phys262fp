@@ -40,8 +40,9 @@ import numpy as np
 
 import full_simulator as fs
 
-# Measured on this 8-core / 16-thread laptop: throughput stops improving at about 13 workers.
-DEFAULT_WORKERS = max(1, (os.cpu_count() or 2) - 3)
+# Luc (2026-12-04): use 14 of the 16 hardware threads, leaving 2 free for the system.
+# (Measured: throughput is flat from 13 to 16 workers, about 9x one worker.)
+DEFAULT_WORKERS = max(1, (os.cpu_count() or 2) - 2)
 
 PARAM_NAMES = [f.name for f in fields(fs.Params)]
 RESULT_COLUMNS = (["mean_energy", "mean_energy_err", "heat_capacity"]
@@ -159,9 +160,14 @@ def _warm_up():
                      snapshot_every=10, check_every=10, box=2), verbose=False)
 
 
-def run_sweep(jobs, out_dir, replicas=1, n_workers=None, overwrite=False, verbose=True):
+def run_sweep(jobs, out_dir, replicas=1, n_workers=None, overwrite=False, verbose=True,
+              deadline=None):
     """Run every job (a list of Params) `replicas` times on a process pool.
-    Returns the summary rows (dicts) in job order and writes out_dir/summary.csv."""
+    Returns the summary rows (dicts) in job order and writes out_dir/summary.csv.
+
+    deadline: optional Unix time. Once it passes, runs that have not started are cancelled
+    (runs already in progress finish), and the summary covers the completed runs only.
+    Calling again later with the same jobs picks up the rest."""
     out_dir = Path(out_dir)
     runs_dir = out_dir / "runs"
     runs_dir.mkdir(parents=True, exist_ok=True)
@@ -193,6 +199,10 @@ def run_sweep(jobs, out_dir, replicas=1, n_workers=None, overwrite=False, verbos
               f"replica{'s' if replicas != 1 else ''}); {len(rows)} already done, {plan} "
               f"-> {out_dir}")
 
+    if todo and deadline is not None and time.time() >= deadline:
+        if verbose:
+            print(f"sweep: deadline already passed; {len(todo)} runs not started")
+        todo = []
     if todo:
         _warm_up()
         t0 = time.time()
@@ -201,9 +211,18 @@ def run_sweep(jobs, out_dir, replicas=1, n_workers=None, overwrite=False, verbos
                                    str(runs_dir / f"{rid}.json"),
                                    {"run_id": rid, "point": i, "replica": r, **asdict(pr)})
                        for rid, i, r, pr in todo]
-            for n_done, fut in enumerate(as_completed(futures), start=1):
+            n_done, stopped = 0, False
+            for fut in as_completed(futures):
+                if fut.cancelled():
+                    continue
                 row = fut.result()
                 rows[row["run_id"]] = row
+                n_done += 1
+                if deadline is not None and not stopped and time.time() >= deadline:
+                    stopped = True
+                    n_cancel = sum(f.cancel() for f in futures)
+                    print(f"sweep: deadline reached; {n_cancel} runs not started were cancelled",
+                          flush=True)
                 if verbose:
                     el = time.time() - t0
                     eta = el / n_done * (len(todo) - n_done)
@@ -212,7 +231,10 @@ def run_sweep(jobs, out_dir, replicas=1, n_workers=None, overwrite=False, verbos
                     print(f"  [{n_done:4d}/{len(todo)}  {el:6.0f} s, ~{eta:5.0f} s left]  "
                           f"point {row['point']:3d} replica {row['replica']}: {msg}", flush=True)
 
-    ordered = [rows[rid] for rid, *_ in tasks]
+    ordered = [rows[rid] for rid, *_ in tasks if rid in rows]
+    if len(ordered) < len(tasks):
+        print(f"sweep: {len(tasks) - len(ordered)} of {len(tasks)} runs not done "
+              f"(deadline); run the same sweep again to continue")
     with open(out_dir / "summary.csv", "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_COLUMNS, extrasaction="ignore", restval="")
         writer.writeheader()

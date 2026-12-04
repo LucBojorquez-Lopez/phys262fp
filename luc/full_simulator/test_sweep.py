@@ -88,10 +88,27 @@ def test_failed_run_is_reported():
     print("failure handling: an error inside a run is caught and reported, not raised")
 
 
+def test_deadline_stops_and_resumes():
+    jobs = sweep.grid(replace(SMALL, measure_sweeps=20000), {"T": [0.3, 0.4, 0.5, 0.6, 0.7, 0.8]})
+    with tempfile.TemporaryDirectory() as tmp:
+        rows = sweep.run_sweep(jobs, tmp, replicas=3, n_workers=2, verbose=False,
+                               deadline=time.time() - 1)
+        assert rows == [] and sweep.load_summary(tmp)["run_id"].size == 0
+        rows = sweep.run_sweep(jobs, tmp, replicas=3, n_workers=2, verbose=False,
+                               deadline=time.time() + 1.0)
+        assert 0 < len(rows) < 18 and all(r["status"] == "ok" for r in rows)
+        rows2 = sweep.run_sweep(jobs, tmp, replicas=3, n_workers=2, verbose=False)
+        assert len(rows2) == 18 and all(r["status"] == "ok" for r in rows2)
+        done_first = {r["run_id"] for r in rows}
+        assert done_first <= {r["run_id"] for r in rows2}
+    print(f"deadline: past deadline runs nothing; a 1 s deadline stopped after {len(rows)} of 18 "
+          f"runs; a second call finished the rest")
+
+
 if __name__ == "__main__":
     t_all = time.time()
     for test in (test_grid_and_ternary, test_seeds_and_ids, test_failed_run_is_reported,
-                 test_parallel_matches_serial_and_resumes):
+                 test_parallel_matches_serial_and_resumes, test_deadline_stops_and_resumes):
         t0 = time.time()
         test()
         print(f"  [{test.__name__} passed in {time.time() - t0:.1f} s]\n")

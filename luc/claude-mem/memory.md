@@ -122,3 +122,17 @@ A second agent might join later (unlikely). If so, coordinate through these boar
   - A–B demixing uses ε_mix = ε_AA + ε_BB − 2ε_AB; if it is negative, the result is checkerboard ordering instead.
 - **Jeremy's TIFF sweep** uses ε=(2,1,1): A–v T_c ≈ 1.13, B–v and A–B ≈ 0.57. The images agree with these values.
 - **Low-T runs (T ≲ 0.3) don't equilibrate** in 2×10⁴ sweeps (arrested coarsening).
+- **Pilots on our honeycomb model (2026-12-04, 64×64, 30k sweeps):**
+  - Canonical G–E binary at 50:50, T = 0.25: local swaps alone are still coarsening (E/N per quarter −0.633 → −0.679). Local + non-local swaps plateau within about 15k sweeps (normalized agreement 0.95).
+  - GC at exact coexistence (h_G = 1.5, T = 0.3): the dilute and dense starts stay at 0.016 and 0.984 for 30k sweeps, i.e. hysteresis. Off coexistence by ±0.1 in h, both starts converge.
+  - So: use two starts to bracket coexistence.
+- **Luc's agreement score** is 3 × the fraction of like bonds, i.e. like-pair short-range order (Warren–Cowley). Raw values depend strongly on composition: the random-mixing value is 3Σx². Normalized: A* = (A/3 − Σx²)/(1 − Σx²). Demos: phase separated 0.91, mixed GC 0.03, nearly pure phase about 0.2.
+- **Learned overnight (2026-12-04), from the A0 data and exact theory:**
+  - **Exact reference:** on a binary edge at 50:50, A* equals the honeycomb Ising nearest-neighbour correlation u(K), K = |ε|/(4T).
+    - u(K_c) = 4/(3√3) = 0.7698.
+    - u = 0.5 at T = 1.326 T_c, so the "A* ≥ 0.5" onset is about 1.33 T_c on the edges.
+    - Code: `analyze_overnight.honeycomb_nn_corr`. The simulator matches it to ≤ 0.009 above 1.2 T_c.
+  - **A* is exactly the x(1−x)-weighted mean of the per-species scores A*_X.** Blind spot: separation into phases that are themselves mixtures (dense G+P vs empty) reads A* of only about 0.3–0.6. `seg_species` = max_X A*_X catches it.
+  - **The box-local (8×8) alternation measure crosses 0.5 at about T_c** on the alternating edges.
+  - **Canonical equilibration in 15k + 10k sweeps:** drifting share by T is 0.15 → 41%, 0.3 → 13%, 0.55 → 4%, 1.0 → 1%.
+  - **Grand canonical check:** the empty lattice and the GP compound show hysteresis exactly where their T = 0 grand potentials are equal (V_GP = −2: −3 + (h_G + h_P)/2 = 0).
