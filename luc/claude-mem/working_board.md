@@ -1,18 +1,19 @@
 # Working board
 
 Short list of what the Ising Agent is doing now. Luc: read freely; edit if you want to redirect me.
-Updated: 2026-12-04 15:25 EST
+Updated: 2026-12-04 17:52 EST
 
-## Now (updated 2026-12-04 15:25)
-- **Sweep RUNNING again since 15:21** (Luc: "we may resume with 8 cores").
-  - Launcher PID 10583, 8 workers, deadline 18:00 (D-019).
-  - It is finishing B1: 4332 grand canonical runs (T = 0.45, then T = 1.4). ETA about 17:30.
-  - Next: grand canonical analysis of T = 0.45 and 1.4, then fill the B1 section of the report.
+## Now (updated 2026-12-04 17:52)
+- **Sweep FINISHED at 17:32 and fully analysed**: all 18 375 runs ok (canonical 7875, grand canonical 10 500), 0 errors. Nothing is running.
+  - 17:41: grand canonical analysis of all four T done.
+  - 17:50: T = 0.45 and 1.4 maps checked against the exact edge T_c's. The report (`overnight_report_2026-12-04.md`) is final.
+  - Waiting on Luc: review, and his answers to the open offers (listed in `compaction_board.md`).
+- 16:45: made the snapshot galleries for Luc (`analysis/gallery_agreement.png`, `gallery_species_segregation.png`).
 - Paused 14:00–15:21 while Luc moved the machine.
 - Before compacting, the compaction board was rewritten short (the hook shows only 2 KB of longer output). Its history is now in `run_log_2026-12-04.md`.
 - Earlier: resumed in day mode at 10:41 (Luc): 8 workers, deadline 18:00, launcher PID 9287 (D-019).
   - Order: the rest of B0 (2177 runs), then A1 (3500), then B1 (5250).
-  - Before that: A0 complete; B0 3073/5250 with T = 0.25 complete. The sweep stopped twice when the WSL instance restarted (about 03:29 and 10:20–10:39).
+  - Before that: A0 complete; B0 3073/5250 with T = 0.25 complete. The WSL instance restarted twice: about 03:29, which stopped the sweep, and 10:20–10:39, while it was already stopped.
   - Stop it any time: `kill -- -$(cat luc/full_simulator/output/overnight_2026-12-04/pid)`.
 - Report: `overnight_report_2026-12-04.md`. Live state: `compaction_board.md`.
 - Whenever the sweep runs, using at most 1–2 threads:
@@ -48,3 +49,7 @@ Session scratchpad: `/tmp/claude-1000/-home-bojorquezluc-Harvard-phys262fp/d0316
 - `tensor_z.py`: 3×3-torus partition function computed four ways (hyperedges vs a proper contraction); answer to Luc's tensor question
 - `demo/`, `demo2/`, `sweep_demo/`: demo outputs (regenerate with `demo.py` / `sweep.py`)
 - `tifs/`: recovered original TIFFs plus PNG previews of sample frames
+- `check_vpp1_structure.py` (+ `vpp1_structure.csv`): the interior structure at V_PP = 1, i.e. the P-sublattice phase (15:31)
+- `gallery.py`: the two snapshot galleries in `analysis/` (16:45)
+- `check_gc_vs_exact.py`: grand canonical maps vs the exact edge T_c, per T (17:50)
+- `watch_run.sh`: the sweep watcher (no longer needed)

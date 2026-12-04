@@ -15,10 +15,14 @@ Each entry records who decided. "Ising Agent (default)" means I picked a sensibl
   - Most likely trigger: the last WSL session ending (VS Code disconnect) or the PC sleeping.
 - **How to change:** stop it with `kill -- -$(cat output/overnight_2026-12-04/pid)` (launcher and workers; unfinished runs are redone on the next resume). Restart with another `--workers` or `--deadline`.
 - **Decided by:** Luc (resume, 8 cores); Ising Agent (default: the 18:00 deadline).
-- **Status:** active.
+- **Status:** done (finished 17:32).
   - Paused 14:00 at Luc's request (moving the machine).
   - Resumed 15:21 with Luc's OK ("we may resume with 8 cores"), with the same options: launcher PID 10583, B1 left (4332 runs), ETA about 17:30.
   - The deadline stays at 18:00. If the machine slows the run, the last runs may not start before 18:00; they would wait for the next resume.
+  - Paused again at 16:50 at Luc's request (moving). B1 is at 4158/5250.
+  - Resumed 17:02 with Luc's OK and the same options (PID 6149). The 1092 runs left should finish about 17:32, before the deadline.
+  - **Closed 17:32:43: the sweep finished.** All 18 375 runs ok, 0 errors; the deadline never cut anything off.
+  - Correction to "Why" (15:23 finding): PC sleep only freezes the WSL VM, it does not kill it. The 03:29 stop was more likely a Windows restart (Windows Update) or WSL shutting down after its last session closed.
 
 ## D-018: Conventions for analysing tonight's sweep (all reversible)
 - **Date:** 2026-12-04
