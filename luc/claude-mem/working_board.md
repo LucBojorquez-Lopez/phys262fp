@@ -1,9 +1,21 @@
 # Working board
 
 Short list of what the Ising Agent is doing now. Luc: read freely; edit if you want to redirect me.
-Updated: 2026-12-04 17:52 EST
+Updated: 2026-12-08 10:05 EST
 
-## Now (updated 2026-12-04 17:52)
+## Now (updated 2026-12-08 00:40)
+- **Overnight sweep FINISHED 04:24** (Luc OK, 14 workers): `refine_ranges.py` → `output/refine_2026-12-08/`, 6696 dense + 1404 long low-T runs, all ok (D-022). Steps 1–3 DONE (11:40): catalogue doc and dashboard updated to the combined data (7105 equilibrated three-species runs, same outcomes); waiting for Luc's review.
+- **Snapshots as triangles + energy trace next to every pattern** (Luc, D-022): DONE 00:58 (galleries, strips, dashboard, catalogue 0.4).
+- **Dashboard of the catalogue (D-021): IN PROGRESS**, resumed 18:54 at Luc's request (at 18:34 he had asked for direct figure links, which I gave). Plan and progress: `dashboard_build_2026-12-07.md`. **23:43: page written**; waiting for its first check (runs when the page is opened), then fix and hand over. Autocompact window set to 1M tokens (Luc, 23:31). Luc's two physics questions (V_GG and E clumping; negative T) answered 23:3x–23:4x, see run log.
+- **Outcome gallery (Luc, D-020): DONE, waiting on Luc's review.**
+  - Document: **`luc/claude-mem/outcome_catalogue_2026-12-07.md`**. For each of the 28 outcomes (3 at 1:1, 9 at 1:1:1, 16 at 2:2:1): picture strip, what it looks like and why, ideal and measured A*_X vectors, ε/T limits, example runs. Also patterns, caveats and files.
+  - Code: `outcomes.py` + `test_outcomes.py` (7/7 pass). Luc chose Q1–Q4 (15:25) and the hub split by end order (16:15).
+  - Figures: `output/outcomes_2026-12-07/analysis/outcomes/` (gitignored), with `rows/` (28 strips), maps, galleries and `review/`.
+  - Open offers: rename "c between them" → "c dispersed in both" when the hub is scarce; copy the figures to a committed folder.
+- Dec 7, earlier: analysis touch-ups done (D-018 item 15).
+- Uncommitted for Luc: `analyze_overnight.py`, `test_analyze_overnight.py`, `extra_compositions.py`, `outcomes.py`, `luc/claude-mem/`.
+
+## Earlier (2026-12-04 17:52)
 - **Sweep FINISHED at 17:32 and fully analysed**: all 18 375 runs ok (canonical 7875, grand canonical 10 500), 0 errors. Nothing is running.
   - 17:41: grand canonical analysis of all four T done.
   - 17:50: T = 0.45 and 1.4 maps checked against the exact edge T_c's. The report (`overnight_report_2026-12-04.md`) is final.
@@ -50,6 +62,7 @@ Session scratchpad: `/tmp/claude-1000/-home-bojorquezluc-Harvard-phys262fp/d0316
 - `demo/`, `demo2/`, `sweep_demo/`: demo outputs (regenerate with `demo.py` / `sweep.py`)
 - `tifs/`: recovered original TIFFs plus PNG previews of sample frames
 - `check_vpp1_structure.py` (+ `vpp1_structure.csv`): the interior structure at V_PP = 1, i.e. the P-sublattice phase (15:31)
-- `gallery.py`: the two snapshot galleries in `analysis/` (16:45)
+- `gallery.py`: the two snapshot galleries (16:45); superseded on 2026-12-07 by `analyze_overnight.galleries`
 - `check_gc_vs_exact.py`: grand canonical maps vs the exact edge T_c, per T (17:50)
 - `watch_run.sh`: the sweep watcher (no longer needed)
+- `dash/`: the dashboard export (D-021): `export_dashboard.py`, its output `out/`, and `img_urls.json`

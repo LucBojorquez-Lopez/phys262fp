@@ -136,9 +136,42 @@ def test_validation_on_exact_data():
           f"with a crossing on the grid; T_cross_exact = 1.3257 T_c")
 
 
+def test_gallery_helpers():
+    """Composition selection and labels, the lowest possible A*, number formatting, and the
+    candidate filter used by the snapshot galleries."""
+    # lowest A*: -1 at 1:1, -1/2 at 1:1:1 (A = 0 possible), -0.2 at 5:1 (isolated minority)
+    assert np.isclose(an.lowest_agreement((1, 1, 0)), -1.0)
+    assert np.isclose(an.lowest_agreement((1, 1, 1)), -0.5)
+    assert np.isclose(an.lowest_agreement((5, 1, 0)), -0.2)
+    # brute force on the 5:1 case: 1/6 of the sites, isolated on one sublattice, gives A/3 = 2/3
+    x = np.array([5, 1]) / 6
+    assert np.isclose(an.lowest_agreement((5, 1, 0)), (2 / 3 - (x ** 2).sum()) / (1 - (x ** 2).sum()))
+    sixth = 1 / 6
+    df = pd.DataFrame(dict(x_G=[0.5, 0.0, 2 * sixth, 5 * sixth, sixth, 0.5],
+                           x_P=[0.5, 0.5, 2 * sixth, 0.0, 2 * sixth, 0.0]))
+    assert list(an._with_ratio(df, (1, 1, 0)).index) == [0, 1, 5]        # G+P, P+E, G+E at 1:1
+    assert list(an._with_ratio(df, (1, 1, 1)).index) == [2]
+    assert list(an._with_ratio(df, (5, 1, 0)).index) == [3]
+    labels = [an._ratio_label(r) for _, r in df.iterrows()]
+    assert labels == ["G+P  1:1", "P+E  1:1", "G+P+E  1:1:1", "G+E  5:1", "G+P+E  1:2:3",
+                      "G+E  1:1"]
+    assert an._fmt2(-0.001) == "0.00" and an._fmt2(0.25) == "+0.25" and an._fmt2(-0.5) == "−0.50"
+    # candidates: cold and drifting runs are dropped; minX ignores rare species
+    base = {f"{k}_{s}": 0.0 for k in ("frac", "agreement_norm") for s in "GPE"}
+    runs = pd.DataFrame([
+        {**base, "T": 0.3, "drift_z_energy": 0.5, "frac_G": 0.5, "frac_P": 0.48, "frac_E": 0.02,
+         "agreement_norm_G": 0.4, "agreement_norm_P": -0.2, "agreement_norm_E": -0.9},
+        {**base, "T": 0.15, "drift_z_energy": 0.5},
+        {**base, "T": 0.3, "drift_z_energy": -4.0}])
+    c = an.gallery_candidates(runs)
+    assert len(c) == 1 and np.isclose(c.minX.iloc[0], -0.2)
+    print("gallery helpers: composition classes, ratio labels, lowest A* (−1, −0.5, −0.2), "
+          "number format and candidate filter behave as documented")
+
+
 if __name__ == "__main__":
     for test in (test_exact_honeycomb, test_onset, test_alternation, test_species_segregation,
-                 test_gc_phases, test_validation_on_exact_data):
+                 test_gc_phases, test_validation_on_exact_data, test_gallery_helpers):
         test()
         print(f"  [{test.__name__} passed]\n")
     print("All analysis tests passed")

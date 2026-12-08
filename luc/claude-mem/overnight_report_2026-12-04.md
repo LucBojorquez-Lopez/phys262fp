@@ -4,6 +4,8 @@
 
 All figures are in `luc/full_simulator/output/overnight_2026-12-04/analysis/` (git-ignored). The paths below are relative to that folder.
 
+**Dec 7 addition:** the outcome gallery you asked for (D-020) is a separate document in this folder, [`outcome_catalogue_2026-12-07.md`](outcome_catalogue_2026-12-07.md). For every outcome at 1:1, 1:1:1 and 2:2:1 it gives pictures, the ideal and measured A*_X vectors, and the ε/T limits.
+
 ## Short version
 - **Runs**
   - **Canonical: complete.** 7875 runs: 35 couplings × 25 compositions × 9 temperatures.
@@ -86,7 +88,8 @@ All figures are in `luc/full_simulator/output/overnight_2026-12-04/analysis/` (g
   - `canonical_agreement_T<T>.png`: A* at each of the 9 temperatures;
   - onset maps `canonical_onset_seg.png` (A* ≥ 0.5), `canonical_onset_segsp.png` (some species segregates) and `canonical_onset_alt.png` (alternation);
   - `mosaics/`: final configurations for 5 representative couplings × 9 temperatures.
-  - `gallery_agreement.png` and `gallery_species_segregation.png` (added 16:43): example snapshots at a range of A* and max_X A*_X values. The runs are picked automatically, the closest to each value among equilibrated runs at T ≥ 0.2. Script: `gallery.py` in the scratch dir.
+  - `gallery_agreement.png` and `gallery_species_segregation.png` (added 16:43): example snapshots at a range of A* and max_X A*_X values. The runs are picked automatically, the closest to each value among equilibrated runs at T ≥ 0.2. Made by `analyze_overnight.galleries` since Dec 7 (it was a scratch script). Exact ties now go to the best-equilibrated run, which changed one panel (bottom-left of the per-species gallery).
+  - Since Dec 7 every map triangle has small G, P, E letters at its corners.
 - **Where order appears somewhere on the T grid**, out of 875 (coupling, composition) points:
 
   | Criterion | Points |
@@ -182,7 +185,11 @@ All figures are in `luc/full_simulator/output/overnight_2026-12-04/analysis/` (g
 - **One system size** (64×64) and a coarse T grid; onsets are interpolated linearly.
 - **T ≤ 0.2 canonical runs** are largely out of equilibrium (above).
 - **A*-based onsets are short-range-order onsets**, about 1.33 T_c on the binary edges.
-  - `--threshold 0.7698` (the exact value at T_c) puts them at T_c there; tables and figures go to `analysis/threshold_0.7698/`. Tested on the 5-temperature data; re-run it to include all 9.
+  - `--threshold 0.7698` (the exact value at T_c) puts them at T_c there; tables and figures go to `analysis/threshold_0.7698/` (re-run with all 9 temperatures on Dec 7):
+    - all 37 two-species cases cross on the grid, at 0.95–1.04 T_c (mean 0.98);
+    - against the exact curve read on the same T grid: alternating cases unbiased (+0.2% of T_c), separating cases 2.3% low, from the interfaces a fixed composition forces;
+    - with this threshold the alternation measure, which is not the Ising correlation, crosses at 0.87–0.99 T_c, just below T_c (at 0.5 it is 1.02–1.14 T_c);
+    - points ordered somewhere on the grid, at 0.7698 vs 0.5: A* criterion 405 vs 431, species segregation 605 vs 617, alternation 99 vs 123.
   - Inside the triangle no threshold is exact.
 - **The grand canonical field grid is coarse** (steps of 1.125 in h), so first-order lines are only bracketed, not located.
 
@@ -198,14 +205,21 @@ All figures are in `luc/full_simulator/output/overnight_2026-12-04/analysis/` (g
   - **Items 11–12:** validation against the exact solution; `--threshold` option.
   - **Item 13:** the species-segregation criterion.
   - **Item 14:** the grand canonical phase-letter figure, with pure-phase cut-off 0.95.
+  - **Item 15 (Dec 7):** figure touch-ups (corner letters, validation wording), the galleries moved into the analysis, deterministic tie-breaks.
 - **D-019:** day-mode resume, 8 workers, deadline 18:00 (the deadline was my choice). The run finished at 17:32, so the deadline never cut anything off.
 
-## Files for you to review (all uncommitted)
+## Files for you to review
+You committed everything up to Dec 4, 18:07 (commit a57af04). Changed since then (Dec 7), uncommitted:
+- `luc/full_simulator/analyze_overnight.py` + `test_analyze_overnight.py`: the touch-ups (D-018 item 15); now 7 tests, all passing.
+- `luc/full_simulator/extra_compositions.py` (new): the launcher of the 945 canonical runs at 2:2:1 (D-020).
+- `luc/full_simulator/outcomes.py` + `test_outcomes.py` (new): the outcome classifier, ideal vectors, galleries and maps (D-020); 7 tests, all passing.
+- `luc/claude-mem/`: boards, this report, and **`outcome_catalogue_2026-12-07.md`**. The catalogue is the outcome gallery you asked for on Dec 7: every outcome at 1:1, 1:1:1 and 2:2:1 with pictures, A*_X vectors and limits.
+
+Already committed (Dec 4), for reference:
 - `luc/full_simulator/sweep.py` + `test_sweep.py`: deadline option, default 14 workers (small diff).
 - `luc/full_simulator/overnight.py`: the launcher (new).
 - `luc/full_simulator/observables.py` + `test_observables.py`: snapshot observables (new; 5 tests).
-- `luc/full_simulator/analyze_overnight.py` + `test_analyze_overnight.py`: analysis, exact validation and figures (new; 6 tests).
-- `luc/claude-mem/`: boards, protocol, compaction board, hook script, this report.
+- `luc/full_simulator/analyze_overnight.py` + `test_analyze_overnight.py`: analysis, exact validation and figures (new).
 
 ## Suggested next steps
 1. **Choose the threshold convention:** 0.5 (strong short-range order, robust inside the triangle) or 0.77 (calibrated to T_c on the edges).

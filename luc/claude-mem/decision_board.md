@@ -5,6 +5,106 @@ Each entry records who decided. "Ising Agent (default)" means I picked a sensibl
 
 ---
 
+## D-023: Onion runs at unequal amounts
+- **Date:** 2026-12-08, 17:00 to 17:15
+- **Luc:** asked whether the "wetting type" was reproduced, meaning one species entirely inside a second, with that pair inside the third. The nesting check found 2 closed onions and 99 striped ones (D-022, run log). I offered runs at unequal amounts; **Luc: "Yes, set them up!"**
+- **My defaults (Ising Agent; each reversible, constants at the top of `luc/full_simulator/onion_runs.py`):**
+  - core P, shell E, matrix G. E coats G|P when ε_GP ≥ ε_GE + ε_PE, which in this gauge means V_GP ≥ 0;
+  - amounts (x_G, x_P): (0.85, 0.05), i.e. P 5%, E 10%, G 85%, so core + shell is 15%, below the ~18% round-vs-stripe estimate; and (0.75, 0.05), i.e. E 20%, so core + shell is 25%, above it (a test of that estimate);
+  - V_PP = −1, so ε_GE = ε_PE = 1. V_GP = 0.5, 0, −0.5, so ε_GP = 3, 2, 1: complete wetting, the Antonow equality, partial wetting (the control);
+  - T 0.15 and 0.25;
+  - protocol of the long runs: 45 000 + 10 000 sweeps, 50/50 local/nonlocal swaps, 64×64;
+  - 12 runs on 6 workers at nice 10; output `output/onion_2026-12-08/`. Analysis and figure in `$SCR/onion_runs/analyse_onion_runs.py`, using the nesting test `$SCR/hex/onion.py`.
+- **Status:** ran 17:10:39–17:11:38 (59 s), 12/12 ok. Among the 7 runs that pass the drift test, every complete-wetting run is a closed onion (4/4) and no control is (0/3); details in the run log. The 25% runs stayed round (no stripe), so the ~18% round-vs-stripe estimate is only an equilibrium bound; the stronger reason for the rarity at 1:1:1 and 2:2:1 is that core + shell fill at least 60% of the box there, too wide for a round island.
+
+## D-022: Snapshots in the true honeycomb geometry, energy traces, and a finer grid of runs
+- **Date:** 2026-12-08, 00:00 to 00:35
+- **Luc's questions and choices:**
+  - "the lattice is square, no?" No: honeycomb in brick-wall storage; the pictures drew it as square pixels. Luc: "It would be nice to redraw the snapshots as hexagons." I showed four styles (`review/snapshot_styles.png`); **Luc chose the triangles ("it looks the cleanest")**: one triangle per site, each site's own cell, so shared edges are exactly the bonds.
+  - "next to every pattern if we could show the energy trace": yes, every run saved its energy every 20 sweeps.
+  - Overnight runs: **"Dense grid + long low-T"**, and "You may use 14 cores!".
+- **My defaults (Ising Agent; each reversible):**
+  - `refine_ranges.py` (new): V_GP and V_PP in steps of 0.25 (117 cells), the 9 old T plus 8 between them (0.175, 0.25, 0.35, 0.475, 0.65, 0.875, 1.2, 1.65), compositions 1:1:1 and 2:2:1 (1:1 left out: solved exactly); old points skipped; same protocol as before. Then the long phase: T 0.15, 0.175, 0.2 at every cell and composition with 45 000 equilibration sweeps, in `canonical_long/`. Output `output/refine_2026-12-08/`; deadline 08:30.
+  - Drawing: a style switch in `analyze_overnight._state_image` (triangles by default; "squares" restores the old drawing); pictures keep main.py's orientation (array rows along x), so they are tall: the box is 55.4 × 96 bond lengths.
+- **Refine analysis (Luc, Dec 8 10:1x–10:2x):** step 1 (equilibration) done; step 2 approved with the rule **where a point has a long run, use it** (`PREFER_LONG = True` in `$SCR/refine/step2_classify.py`; reversible). Classification itself unchanged (outcomes.py as is); outputs in `output/refine_2026-12-08/analysis/`; catalogue not touched until Luc has seen before/after.
+- **Step 3 (Luc, Dec 8 ~11:00, "go ahead with step 3"):** catalogue and dashboard now use the combined data (Dec 4 + Dec 7 + Dec 8, long run preferred). My defaults (reversible): `outcomes.WHERE_MIN_CLEAR = 3` (an outcome's ranges use all its runs, with a note, when fewer than 3 are clear); catalogue patterns reworded where the data no longer supported them (4: "between" needs attraction to both, not a tie; 1: bound 2.14 not 2.0; 8: two broad ✱ rows); crossover ✱ kept as the mechanical rule (now on 2.4 and 3.7 too) with a note that they are broad. Dec 7 outputs kept under `output/outcomes_2026-12-07/`.
+- **Nesting check (Luc's question, Dec 8 16:xx; my defaults, constants at the top of `$SCR/hex/onion.py`):** a core is a closed cluster of 30+ sites with 90%+ of its unlike bonds on one species; the shell is every cluster of that species touching it; the region (core + shell + what they enclose) must be 90%+ shell outside the core, and 90%+ of its outgoing bonds must end on a third-species domain. Closed vs stripe is judged on the whole region, not the shell cluster, because one-site wetting layers on the honeycomb are not bond-connected. Result: 2 closed onions, 99 droplets in a band (run log, Dec 8 15:40–16:45).
+- **Status:** sweep FINISHED 04:24, all 8100 runs ok. **Drawing and traces DONE 00:58**: galleries and strips (outcomes.py, analyze_overnight.py), dashboard (47 snapshots, traces file, trace chart per snapshot), catalogue section 0.4. Report figures of Dec 4 will use triangles when analyze_overnight is next run.
+
+## D-021: The outcome catalogue as a dashboard page
+- **Date:** 2026-12-07, 18:15 to 18:34
+- **Request (Luc, 18:15):** "Can you put the outcome catalog on a dashboard page?"
+- **What I did:** created a private dashboard page (a Claude artifact of the "Data" type; still empty, visible only to Luc) and wrote an export script in the scratchpad (`dash/export_dashboard.py`, never run). My design defaults are in `dashboard_build_2026-12-07.md`. Paused at 18:30 for compaction (Luc).
+- **Luc, 18:34:** "Actually, can you just point me to the figures directly". I took this to mean no dashboard, stopped, and gave him direct links to the figures in `luc/full_simulator/output/outcomes_2026-12-07/analysis/outcomes/`: the overview figures, the 28 per-outcome strips in `rows/`, and the two review sheets in `review/`.
+- **Luc, 18:54:** "Okay, can we proceed with the dashboard?" **Resumed.**
+- **My defaults (Ising Agent; each can be changed):**
+  - the page is a Claude artifact of the dashboard type "Data", private to Luc. Its data are fixed JSON exports with the export script attached to each file; there is no live link to the runs;
+  - tabs: Overview | 1:1 | 1:1:1 | 2:2:1 | How to read;
+  - one card per outcome: snapshots of the gallery example runs (final configurations re-rendered 4× from the saved states), the A*_X vector (measured and ideal), and the catalogue text (looks like, why, where, notes);
+  - charts drawn from the run table, equilibrated runs only, as in the catalogue;
+  - nothing personal uploaded: no names, no paths, no `stage_dir`; sentences addressed to Luc are reworded.
+- **More defaults (23:40, Ising Agent; each reversible):**
+  - the overview states V_GG = −1 for every run and why E clumps although V_EE = 0 (after Luc's question at 23:3x);
+  - a runs-per-composition table on the overview; its names open the matching tab;
+  - the apart cut (0.5) is printed from the script's one constant wherever the text states it;
+  - all six sources are fixed files (no live data); rerunning `export_dashboard.py` and replacing the files updates the page.
+- **Status:** page written 23:43 (data, page script and layout). Waiting for the first check, which runs when the page is opened.
+
+## D-020: Outcome gallery for the canonical case
+- **Date:** 2026-12-07, 14:40
+- **Request (Luc):** document the possible outcomes and their A* and (A*_G, A*_P, A*_E) vectors, with the parameter limits where each happens. Exact T_c values are not needed. Three composition cases: two species 1:1, three species 1:1:1, three species 2:2:1.
+- **Luc's choices:**
+  - species on the **same footing**: G, P, E are interchangeable labels, and outcomes are described by the three exchange energies ε_ab = 2V_ab − V_aa − V_bb;
+  - **new runs at 2:2:1**, with each species in turn as the minority, all 35 couplings × 9 T = 945 runs;
+  - **14 workers**.
+- **My defaults (reversible):**
+  - Launcher `extra_compositions.py`: a new file; overnight grid and protocol unchanged.
+  - Output folder `output/outcomes_2026-12-07/`.
+  - Deadline 17:00 as a safety stop; the expected finish is about 15:00.
+- **Classification conventions (my defaults, named constants in `outcomes.py`):**
+  - A pair is **apart** when its contact ratio ρ_ab = n(b|a)/x_b < `APART` = 0.5, i.e. it touches less than half as often as at random. For a 1:1 pair this is exactly A* > 0.5.
+  - A species **alternates** when its box-local alternation ≥ `ALT` = 0.5, the maps' threshold.
+  - ρ comes from the A*_X vector and the composition: for three species they fix every pair count.
+  - The outcome is read from the contact graph plus alternation (`classify`). Roles are M/m at 2:2:1 and s otherwise.
+  - ~~Where it happens is described by which pairs act: T < 0.38|ε_ab| (`active_sign`).~~ Replaced (15:20) by observed ε/T ranges in each outcome's own frame; `active_sign` removed.
+  - Luc: show him doubtful classifications rather than guess.
+- **Revised classification (15:20; my proposals, all named constants in `outcomes.py`, put to Luc as Q1–Q4):**
+  - **Q1, criterion:** a species is "ordered against itself" (alternating, dispersed, between) when A*_X ≤ `SELF_AVOID` = 0.5 × its lowest possible value (`ORDER_CRITERION = "self_avoid"`). The outcome is then read off the A*_X vector alone, and at 1:1 "alternating" mirrors "separated" (|A*| ≥ 0.5, both at T = 0.50|ε|). The long-range alternation measure stays as extra information; `ORDER_CRITERION = "alternation"` restores it.
+  - **Q2, hub split:** a species touching two others that are apart from each other is "between them" when it avoids itself, else "dissolved in both". The ideal vectors differ: (¼, ¼, −½) vs (½, ½, 0) at 1:1:1.
+  - **New outcome "m dispersed in M":** an unequal pair in contact whose minority avoids itself (A*_m at its lowest). It has the same vector as an M·m compound next to excess M; the snapshots show dispersal.
+  - **Q3, borderline:** a run is borderline when moving any cut (APART, SELF_AVOID, ALT) by `BORDER` = 0.1 changes its label. Proposal: lighter on the maps, and avoided in gallery picks.
+  - **Q4:** rare high-T crossover outcomes ("mixture, X dispersed", "a·b compound, c dissolved"), mostly borderline: keep as their own rows, or fold into "random mixture".
+  - **Bug fixed:** M/m roles used a 1e-6 tolerance, but site counts are integers (1638 vs 1639), so 2:2:1 with minority P or G lost its roles. Now `ROLE_TOL` = 0.01.
+  - **Ideal vectors:** `ideal_a_star`, the perfect arrangement without interfaces, checked against the hand table.
+  - **Where an outcome occurs:** ranges of ε/T in the outcome's own frame (pair a, b; third species c), over non-borderline runs.
+- **Luc's answers (15:25), all as proposed:**
+  - Q1: the A*_X-vector criterion (`ORDER_CRITERION = "self_avoid"`);
+  - Q2: split the hub into "dissolved in both" and "between them";
+  - Q3: flag borderline runs (lighter on the maps, avoided in gallery picks);
+  - Q4: keep the high-T crossover outcomes as their own rows.
+- **Hub rows split by end order (16:15, Luc: "Split by end order").** I found it while writing the catalogue: at 2:2:1 the hub rows held distinct pictures. Of 89 "M, m apart, M between them" runs, only about 25 had P spread evenly (the P-sublattice state). The rest were G·P checkerboard islands with the spare P in E, or the majority compound with the minority's patches lined by P. 18 of 91 "M, m apart, M dissolved in both" runs had the minority isolated inside the hub's islands. Shown to Luc in `analysis/outcomes/review/review_hub_substructures.png`.
+  - Cause: for two contact edges only the hub's order was used; every other outcome also uses the other species' order.
+  - **Rule** (`HUB_END_ORDER = True` in `outcomes.py`; False restores the old rule): when exactly one end species is ordered, the outcome is named after its relation with the hub (the same `relation()` as for one edge):
+    - "a·c compound, c also in b" (kind `compound+also`): ideal a 1:1 compound plus the spare c dispersed in b, A_b = 3 − 3(x_c − x_a)/x_b; nan when x_c ≤ x_a;
+    - "a dispersed in c, c also in b" (kind `dispersed+also`): no single ideal (how c splits is free).
+  - Effect: 86 runs relabelled (68 between → compound+also, 18 dissolved → dispersed+also), none elsewhere; measured numbers identical; 7 more runs borderline (the ends' cut now matters).
+  - 2:2:1 rows now: "m·M compound, M also in M" 54 (8 borderline), "M·M compound, M also in m" 10 (8), "m dispersed in M, M also in M" 18 (14), "M, m apart, M between them" 25 (10), "M, m apart, M dissolved in both" 73 (33). 1:1:1: "a·c compound, c also in b" 2 (2), "c between them" 18 (8).
+  - Also added (my defaults): the mean measured vector of each outcome (runs not borderline) in the gallery text and catalogue table (`measured_in_roles`), and vectors listed in the order the outcome's name reads them (`roles_of`).
+  - Test: `test_hub_with_ordered_end` (a G·P compound + P dispersed in E lattice, ideal vector exact; a synthetic "dispersed+also" vector; the old rule gives between / dissolved). 7/7 pass.
+- **Catalogue doc (16:45):** `luc/claude-mem/outcome_catalogue_2026-12-07.md`. Each outcome has its picture strip, what it looks like and why, ideal and measured vectors in name order, where it occurs (ε/T per role, cells, T) and example runs. Also: patterns across the cases, caveats and files.
+  - Checks behind its claims:
+    - no pair in contact has ε/T > 2.0 (2133 pairs in 711 clear three-species runs);
+    - the 26 attracting pairs found apart all face a competing bond 2–7× stronger;
+    - wetting in "all apart": a pair whose ε is at least the sum of the other two has ρ ≤ 0.05 (49 runs);
+    - all 33 figure links resolve.
+  - Open to Luc (not done):
+    - rename "c between them" → "c dispersed in both" when the hub is scarce (the pictures show the hub sprinkled through both phases);
+    - copy the figures to a committed folder so they render on GitHub.
+- **Status:** done, pending Luc's review.
+  - 2:2:1 runs finished 15:03 (945/945).
+  - Classifier, figures, catalogue table and tests done; outputs regenerated 16:24 with the hub split.
+  - Catalogue doc written 16:45.
+
 ## D-019: Day-mode resume of the overnight sweep
 - **Date:** 2026-12-04, 10:41
 - **Decision:** resume `overnight.py` on the same output folder with `--workers 8 --deadline 18:00`.
@@ -71,6 +171,25 @@ Each entry records who decided. "Ising Agent (default)" means I picked a sensibl
       - **Frame = hysteresis:** the compositions of the starts differ by more than `HYSTERESIS_SPREAD` = 0.1 (as before).
       - **Panel layout as in the canonical maps:** columns V_GP, top row V_PP = −1.
       - **First data check (T = 0.25, V_GP = −2):** "E/a" sits exactly where the T = 0 grand potentials of the empty lattice and the GP compound are equal (h_G = h_P = 3).
+  15. **Figure touch-ups and snapshot galleries** (2026-12-07; Luc chose "analysis touch-ups"). The previous version of `analyze_overnight.py` is in git (commit a57af04) and in `<scratch>/before_touchups/`.
+      - **Corner letters:** `_triangle(ax, corners=True)` writes small grey G, P, E at the triangle corners in every map panel. Reversible: `corners=False` in `small_multiples`.
+      - **Validation figure wording:** "two-species 1:1 mixture" instead of "binary edge" in the panel titles and legend, plus a one-line suptitle explaining the mapping. The file name (`validation_binary_edges.png`) and the CSV's `edge` column are unchanged, so nothing that reads them breaks.
+      - **Galleries moved in** from the scratch script (`gallery.py`): `galleries()` writes `gallery_agreement.png`, `gallery_species_segregation.png` and `gallery_picks.csv` to `analysis/`. The selection rules are unchanged and now named constants:
+        - `GALLERY_WINDOW` = 0.05: a run qualifies when its run mean is within this of the target;
+        - `GALLERY_T_MIN` = 0.2: T = 0.15 is mostly arrested, so it is skipped;
+        - `GALLERY_LEVELS_A` and `GALLERY_LEVELS_SEG`: the target values;
+        - the drift cut is the analysis' own `DRIFT_Z` = 3 (was a bare 3 in `main`).
+        - Generalised from the script: the composition classes and labels no longer assume the 1/6 grid or a 64×64 lattice; the lowest possible A* is computed (`lowest_agreement`) rather than typed in.
+      - **Threshold-independent outputs** (mosaics, galleries) are now written only by a default-threshold run. A `--threshold` run used to rewrite the mosaics too, identically.
+      - **Deterministic gallery picks:** exact ties (e.g. a fully isolated species reads the same in many runs) go to the smallest |drift z|, then the run_id. Before, file order decided. This changed one panel: per-species gallery, bottom row, target −0.25, now the T = 0.4 run (|z| = 0.04) instead of T = 0.3 (|z| = 0.40).
+      - **Observables cache** is rewritten only when new runs were added. Each CSV round trip moved last digits (1e-16 in the tables).
+      - **Validation figure, high thresholds:** the "exact crossing" label moves below-right of the crossing when the threshold is above 0.6. At 0.7698 it overlapped the note on the T < T_c runs.
+      - **Checks:**
+        - mosaics and `gallery_agreement.png` came out byte-identical;
+        - onset and validation tables equal to 4e-16;
+        - 33 of 34 gallery picks identical, the 34th being the tie above.
+      - **`--threshold 0.7698` re-run with all 9 T** (Dec 7). Results are in the report's Caveats.
+      - **Test:** `test_gallery_helpers` (the analysis tests are now 7).
 - **Decided by:** Ising Agent (default). Luc to review in the morning.
 - **Status:** active
 

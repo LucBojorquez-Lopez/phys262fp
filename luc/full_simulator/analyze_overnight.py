@@ -20,8 +20,13 @@ Order criteria (per run, averaged over the measurement snapshots; threshold THRE
                 alone misses alternation when many sites are empty.
 Onset temperature: the highest T at which a criterion holds, interpolated linearly to the
 point where the measure crosses 0.5 between neighbouring grid temperatures.
+
+Threshold-independent canonical figures (written only by a default-threshold run): snapshot
+mosaics (mosaics/) and two snapshot galleries (gallery_*.png) showing what given values of A*
+and of max_X A*_X look like.
 """
 import argparse
+import functools
 import glob
 import json
 import time
@@ -46,6 +51,8 @@ U_C = 4 / (3 * np.sqrt(3))                           # exact nn correlation at T
 # marks strong short-range order: on the binary edges it holds up to 1.33 T_c (exact, see
 # honeycomb_nn_corr). THRESHOLD = U_C would make the A* onset coincide with T_c there.
 THRESHOLD = 0.5
+DRIFT_Z = 3.0      # a run drifts when its energy differs by |z| > DRIFT_Z between the halves of
+                   # the measurement window (listed in drifting_runs_<stage>.csv)
 DIVERGING = LinearSegmentedColormap.from_list("agreement", ["#1757ac", "#e6e6e6", "#c22b2b"])
 SEQUENTIAL = LinearSegmentedColormap.from_list("onset", ["#d9d9d9", "#191919"])
 TOL = 1e-9
@@ -83,8 +90,10 @@ def collect(stage_dir, cache_csv, verbose=True):
         if verbose and (k + 1) % 500 == 0:
             print(f"  observables: {k + 1}/{len(new)} new runs ({time.time() - t0:.0f} s)", flush=True)
     table = pd.concat([cached, pd.DataFrame(rows)], ignore_index=True) if rows else cached
-    Path(cache_csv).parent.mkdir(parents=True, exist_ok=True)
-    table.to_csv(cache_csv, index=False)
+    # rewrite the cache only when something is new: each CSV round trip can move last digits
+    if rows:
+        Path(cache_csv).parent.mkdir(parents=True, exist_ok=True)
+        table.to_csv(cache_csv, index=False)
     if verbose:
         print(f"{Path(stage_dir).name}: {len(meta)} finished runs, {len(rows)} newly analysed "
               f"({time.time() - t0:.0f} s)")
@@ -261,7 +270,9 @@ def validation_figure(runs, path):
     """(a) sign(eps) A* of every binary-edge run against T/T_c, with the exact curve;
     (b) the alternation measure used in the maps, on the alternating edges.
     Edges with the same eps sit at the same T/T_c, so the markers are nested (large to small)
-    and every edge stays visible where they coincide."""
+    and every edge stays visible where they coincide. The figure says "two-species 1:1
+    mixture" rather than "binary edge" (same thing: an edge of the composition triangle at
+    its midpoint); the file name and the CSV's "edge" column keep the old wording."""
     marks = {"G-E": ("o", pl.COLOR[fs.G], 70), "P-E": ("s", pl.COLOR[fs.P], 30),
              "G-P": ("^", "#4d4d4d", 12)}
     r = runs[runs.eps != 0]
@@ -272,9 +283,9 @@ def validation_figure(runs, path):
         fig, axes = plt.subplots(1, 2, figsize=(11, 4.6), layout="constrained")
         for ax, col, sel, ylabel, title in (
                 (axes[0], "A_signed", r, "sign(ε) · A*   (= Ising nearest-neighbour correlation)",
-                 "(a) Agreement score on the binary edges vs the exact solution"),
+                 "(a) Agreement score A* vs the exact solution"),
                 (axes[1], "alternation", r[r.eps < 0], "alternation measure (box-local)",
-                 "(b) Alternation measure on the alternating edges (ε < 0)")):
+                 "(b) Alternation measure, mixtures that alternate (ε < 0)")):
             data = sel.assign(A_signed=np.sign(sel.eps) * sel.agreement_norm)
             if col == "A_signed":
                 ax.plot(t, u, color=pl.INK, lw=1.2, zorder=2, label="exact (infinite lattice)")
@@ -282,7 +293,8 @@ def validation_figure(runs, path):
                 e = data[data.edge == edge]
                 if len(e):
                     ax.scatter(e.T_over_Tc, e[col], marker=m, s=size, color=c, edgecolors="white",
-                               linewidths=0.4, zorder=3, label=f"{edge} edge ({len(e)} runs)")
+                               linewidths=0.4, zorder=3,
+                               label=f"{edge.replace('-', ' + ')}, 1:1 ({len(e)} runs)")
             ax.axvline(1, color=pl.AXIS, lw=0.8, ls="--", zorder=1)
             ax.axhline(THRESHOLD, color=pl.AXIS, lw=0.8, ls=":", zorder=1)
             ax.text(1.03, 1.02, "T_c", color=pl.INK_2, fontsize=8, va="bottom")
@@ -294,12 +306,20 @@ def validation_figure(runs, path):
             ax.set_title(title, fontsize=10)
             ax.grid(color=pl.GRID, lw=0.6)
             ax.legend(loc="lower left", fontsize=8)
+        # label above-right of the crossing, or below-right for high thresholds, where the
+        # space above holds the note on the T < T_c runs
         axes[0].annotate(f"exact crossing of {THRESHOLD:g}:\nT = {K_C / k_cross:.3f} T_c",
-                         (K_C / k_cross, THRESHOLD), xytext=(25, 25), textcoords="offset points",
-                         fontsize=8, color=pl.INK_2, arrowprops=dict(arrowstyle="-", color=pl.AXIS))
+                         (K_C / k_cross, THRESHOLD),
+                         xytext=(25, 25) if THRESHOLD <= 0.6 else (30, -45),
+                         textcoords="offset points", fontsize=8, color=pl.INK_2,
+                         arrowprops=dict(arrowstyle="-", color=pl.AXIS))
         axes[0].text(1.3, 0.97, "below T_c the runs sit a little\nlower: fixed composition "
                      "forces\ninterfaces, and the coldest\nruns freeze into domains",
                      fontsize=8, color=pl.INK_2, va="top")
+        fig.suptitle("Validation on two-species 1:1 mixtures (the midpoints of the triangle's "
+                     "edges): each is exactly a zero-field honeycomb Ising model,\nso A* can be "
+                     "compared with the exact solution.  ε = 2V_ab − V_aa − V_bb (ε > 0: the two "
+                     "species separate; ε < 0: they alternate)", fontsize=9.5)
         fig.savefig(path, dpi=150)
         plt.close(fig)
 
@@ -308,10 +328,18 @@ def validation_figure(runs, path):
 # Figures
 # =============================================================================
 
-def _triangle(ax):
-    ax.plot([0, 1, 0.5, 0], [0, 0, np.sqrt(3) / 2, 0], color=pl.AXIS, lw=0.6, zorder=0)
+def _triangle(ax, corners=False):
+    """Outline of the composition triangle (G bottom-left, P bottom-right, E top). corners:
+    also write the species letters at the corners, small and grey (for the map panels)."""
+    top = np.sqrt(3) / 2
+    ax.plot([0, 1, 0.5, 0], [0, 0, top, 0], color=pl.AXIS, lw=0.6, zorder=0)
+    if corners:
+        for (x, y), name, ha, va in (((-0.02, -0.02), "G", "right", "top"),
+                                     ((1.02, -0.02), "P", "left", "top"),
+                                     ((0.5, top + 0.02), "E", "center", "bottom")):
+            ax.text(x, y, name, ha=ha, va=va, fontsize=6, color=pl.INK_2)
     ax.set_xlim(-0.08, 1.08)
-    ax.set_ylim(-0.1, np.sqrt(3) / 2 + 0.08)
+    ax.set_ylim(-0.1, top + (0.11 if corners else 0.08))
     ax.set_aspect("equal")
     ax.axis("off")
 
@@ -329,7 +357,7 @@ def small_multiples(df, value_col, title, cbar_label, cmap, norm, path, marker_c
         for i, vpp in enumerate(vpps):
             for j, vgp in enumerate(vgps):
                 ax = axes[i, j]
-                _triangle(ax)
+                _triangle(ax, corners=True)
                 sub = df[(df.V_GP == vgp) & (df.V_PP == vpp)]
                 if len(sub):
                     X, Y = pl.ternary_xy(sub.x_G, sub.x_P, 1 - sub.x_G - sub.x_P)
@@ -385,14 +413,59 @@ def canonical_figures(df, onsets, val_runs, out):
         validation_figure(val_runs, out / "validation_binary_edges.png")
 
 
-def _state_image(ax, state, n_rows, n_cols):
-    """Draw a configuration as an image, one pixel per site (brick-wall index layout: rows
-    of the array run along x, as in the honeycomb coordinates). At mosaic size this reads far
-    better than one dot per site; the half-site offsets of the honeycomb are not visible."""
-    from matplotlib.colors import ListedColormap
-    cmap = ListedColormap([pl.COLOR[fs.G], pl.COLOR[fs.P], pl.COLOR[fs.E]])
-    ax.imshow(np.asarray(state).reshape(n_rows, n_cols).T, origin="lower", cmap=cmap,
-              vmin=0, vmax=2, interpolation="nearest", aspect="auto")
+SNAPSHOT_STYLE = "triangles"   # Luc, 2026-12-08 (D-022); "squares" restores the brick-wall pixels
+
+
+@functools.lru_cache(maxsize=4)
+def _triangle_cells(n_rows, n_cols):
+    """Each site's own cell in the true honeycomb geometry (full_simulator.build_lattice, bond
+    length 1): the triangle whose corners are the three ring centres around the site. Two
+    sites are neighbours exactly when their triangles share an edge. Returns the triangles
+    that reach into the periodic box (periodic copies included), the site of each, and the
+    box (x0, x1, y0, y1)."""
+    r, c = np.divmod(np.arange(n_rows * n_cols), n_cols)
+    even = (r + c) % 2 == 0
+    xy = np.column_stack([r * np.sqrt(3) / 2, 1.5 * c + np.where(even, 0.5, 0.0)])
+    ang = np.radians([30, 150, 270])
+    down = np.column_stack([np.cos(ang), np.sin(ang)])   # an even site's cell points down
+    cells = xy[:, None, :] + np.where(even[:, None, None], down[None], -down[None])
+    Lx, Ly = n_rows * np.sqrt(3) / 2, 1.5 * n_cols
+    x0, y0 = -np.sqrt(3) / 4, -0.5
+    polys, sites = [], []
+    for dx in (-Lx, 0.0, Lx):
+        for dy in (-Ly, 0.0, Ly):
+            p = cells + np.array([dx, dy])
+            keep = ((p[:, :, 0].max(1) > x0) & (p[:, :, 0].min(1) < x0 + Lx)
+                    & (p[:, :, 1].max(1) > y0) & (p[:, :, 1].min(1) < y0 + Ly))
+            polys.append(p[keep])
+            sites.append(np.nonzero(keep)[0])
+    return np.concatenate(polys), np.concatenate(sites), (x0, x0 + Lx, y0, y0 + Ly)
+
+
+def _state_image(ax, state, n_rows, n_cols, style=None):
+    """Draw a configuration. style "triangles" (default, SNAPSHOT_STYLE): the true honeycomb
+    geometry, one triangle per site (its own cell), periodic box of n_rows*sqrt(3)/2 by
+    1.5*n_cols bond lengths, rows of the array along x. style "squares": one pixel per site in
+    the brick-wall index layout, stretched to the axes (the half-site offsets and the box
+    shape are lost)."""
+    style = style or SNAPSHOT_STYLE
+    state = np.asarray(state).reshape(-1)
+    if style == "triangles":
+        from matplotlib.collections import PolyCollection
+        polys, sites, (x0, x1, y0, y1) = _triangle_cells(n_rows, n_cols)
+        palette = np.array([pl.COLOR[fs.G], pl.COLOR[fs.P], pl.COLOR[fs.E]])
+        cols = palette[state[sites]]
+        # edges in the face colour (about 1 px at 100-150 dpi) close the anti-aliasing seams
+        # between equal neighbours
+        ax.add_collection(PolyCollection(polys, facecolors=cols, edgecolors=cols, linewidths=0.75))
+        ax.set_xlim(x0, x1)
+        ax.set_ylim(y0, y1)
+        ax.set_aspect("equal", adjustable="box")
+    else:
+        from matplotlib.colors import ListedColormap
+        cmap = ListedColormap([pl.COLOR[fs.G], pl.COLOR[fs.P], pl.COLOR[fs.E]])
+        ax.imshow(state.reshape(n_rows, n_cols).T, origin="lower", cmap=cmap,
+                  vmin=0, vmax=2, interpolation="nearest", aspect="auto")
     ax.set_xticks([])
     ax.set_yticks([])
     for spine in ax.spines.values():
@@ -442,7 +515,261 @@ def snapshot_mosaic(stage_dir, df, vgp, vpp, T, path):
     return True
 
 
-PURE_FRACTION = 0.95     # grand canonical: a run is "pure X" when species X fills more than this
+# =============================================================================
+# Snapshot galleries: what values of A* and of max_X A*_X look like
+# =============================================================================
+
+GALLERY_WINDOW = 0.05    # a run qualifies for a gallery cell when its run mean is this close
+GALLERY_T_MIN = 0.2      # galleries skip colder runs (at T = 0.15, 42% of canonical runs drift)
+GALLERY_LEVELS_A = [-0.9, -0.5, -0.15, 0.0, 0.25, 0.5, 0.75, 0.95]      # gallery 1: A*
+GALLERY_LEVELS_SEG = [-0.25, 0.0, 0.25, 0.5, 0.75, 0.95]               # gallery 2: max_X A*_X
+
+
+def _fmt2(v):
+    """+0.25 / −0.25 / 0.00: two decimals, unicode minus, no negative zero."""
+    return "0.00" if abs(v) < 0.005 else f"{v:+.2f}".replace("-", "−")
+
+
+def _fractions(df):
+    """(n, 3) array of the G, P, E fractions of canonical runs."""
+    return np.column_stack([df.x_G, df.x_P, 1 - df.x_G - df.x_P])
+
+
+def _with_ratio(df, ratio):
+    """Rows whose composition is `ratio` in any species order: (1, 1, 0) selects every
+    two-species 1:1 mixture."""
+    target = np.sort(np.asarray(ratio, float) / sum(ratio))
+    return df[np.all(np.abs(np.sort(_fractions(df), axis=1) - target) < 1e-6, axis=1)]
+
+
+def _ratio_label(r):
+    """'G+P  1:1', 'G+P+E  1:2:3': the species present and their ratio."""
+    from fractions import Fraction
+    from math import gcd, lcm
+    fr = {s: Fraction(float(x)).limit_denominator(48)
+          for s, x in zip(("G", "P", "E"), (r.x_G, r.x_P, 1 - r.x_G - r.x_P)) if x > TOL}
+    den = lcm(*(f.denominator for f in fr.values()))
+    n = [int(f * den) for f in fr.values()]
+    g = gcd(*n)
+    return "+".join(fr) + "  " + ":".join(str(k // g) for k in n)
+
+
+def lowest_agreement(ratio):
+    """Lowest possible A* at a composition on a large honeycomb lattice. Unlike neighbours
+    everywhere (A = 0) is possible when no species exceeds half the sites (the lattice is
+    bipartite); otherwise the minority sites sit isolated on one sublattice, each with 3 unlike
+    bonds, so A/3 = 2 x_max - 1. Then A* = (A/3 - sum x^2) / (1 - sum x^2)."""
+    x = np.asarray(ratio, float) / sum(ratio)
+    sx2, x_max = float((x ** 2).sum()), float(x.max())
+    a3 = max(0.0, 2 * x_max - 1)
+    return (a3 - sx2) / (1 - sx2)
+
+
+def gallery_candidates(df):
+    """Canonical runs eligible for the galleries: T >= GALLERY_T_MIN and no drift. Adds minX,
+    the lowest per-species score A*_X over species with x_X >= MIN_FRACTION."""
+    d = df[(df["T"] >= GALLERY_T_MIN) & (df.drift_z_energy.abs() <= DRIFT_Z)].copy()
+    d["minX"] = [min((r[f"agreement_norm_{s}"] for s in ob.SPECIES
+                      if r[f"frac_{s}"] >= MIN_FRACTION and np.isfinite(r[f"agreement_norm_{s}"])),
+                     default=np.nan) for _, r in d.iterrows()]
+    return d
+
+
+def _measurement_snapshots(stage_dir, run, observer):
+    """(state, observables) for each snapshot in a run's measurement window."""
+    res = fs.load(Path(stage_dir) / "runs" / f"{run.run_id}.npz")
+    for s in res["snapshots"][res["snapshot_sweeps"] > res["params"]["equil_sweeps"]]:
+        s = s.astype(np.int8)
+        v = observer(s)
+        v["seg_species"] = species_segregation(pd.Series(v))
+        yield s, v
+
+
+def _gallery_pick(stage_dir, cands, key, target, observer):
+    """The run whose run mean of `key` is closest to target (within GALLERY_WINDOW), then its
+    measurement snapshot closest to target: (run, state, values), or None. Exact ties (e.g.
+    a fully isolated species reads the same in many runs) go to the best-equilibrated run
+    (smallest |drift z|), then to the run_id, so the pick does not depend on file order."""
+    c = cands.assign(_dist=(cands[key] - target).abs(), _drift=cands.drift_z_energy.abs())
+    c = c[c._dist <= GALLERY_WINDOW]
+    if c.empty:
+        return None
+    run = c.sort_values(["_dist", "_drift", "run_id"]).iloc[0]
+    s, v = min(_measurement_snapshots(stage_dir, run, observer),
+               key=lambda sv: abs(sv[1][key] - target))
+    return run, s, v
+
+
+def _gallery_layout(nrow, ncol, text_h, aspect, w=1.25, left=1.55, right=0.15, top=1.05,
+                    bottom=0.2, gx=0.24, title_h=0.24):
+    """Figure with an nrow x ncol grid of snapshot axes (sizes in inches), room for a title
+    above and text below each. Returns (fig, axes, row centres, (W, H))."""
+    h = w * aspect
+    cell_h = title_h + h + text_h
+    W = left + ncol * w + (ncol - 1) * gx + right
+    H = top + nrow * cell_h + bottom
+    fig = plt.figure(figsize=(W, H))
+    axes = [[fig.add_axes([(left + j * (w + gx)) / W,
+                           (bottom + (nrow - 1 - i) * cell_h + text_h) / H, w / W, h / H])
+             for j in range(ncol)] for i in range(nrow)]
+    centres = [(bottom + (nrow - 1 - i) * cell_h + text_h + h / 2) / H for i in range(nrow)]
+    return fig, axes, centres, (W, H)
+
+
+def _gallery_draw(ax, s, shape, title, lines, title_size=9.5):
+    _state_image(ax, s, *shape)
+    ax.set_title(title, fontsize=title_size, color=pl.INK, pad=3)
+    ax.text(0.5, -0.035, "\n".join(lines), transform=ax.transAxes, ha="center", va="top",
+            fontsize=6.4, color=pl.INK_2, linespacing=1.3)
+
+
+def _gallery_blank(ax, msg):
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    ax.text(0.5, 0.5, msg, ha="center", va="center", fontsize=7, color=pl.INK_2,
+            transform=ax.transAxes, linespacing=1.4)
+
+
+def _gallery_header(fig, size, title, subtitle):
+    from matplotlib.lines import Line2D
+    W, H = size
+    fig.text(0.15 / W, 1 - 0.18 / H, title, ha="left", va="top", fontsize=12, color=pl.INK)
+    fig.text(0.15 / W, 1 - 0.48 / H, subtitle, ha="left", va="top", fontsize=7.6,
+             color=pl.INK_2, linespacing=1.45)
+    handles = [Line2D([], [], marker="s", linestyle="", markersize=8, markerfacecolor=pl.COLOR[st],
+                      markeredgecolor=pl.AXIS if st == fs.E else "none", label=pl.LABEL[st])
+               for st in (fs.G, fs.P, fs.E)]
+    fig.legend(handles=handles, loc="upper right", bbox_to_anchor=(1 - 0.12 / W, 1 - 0.12 / H),
+               frameon=False, fontsize=8, handletextpad=0.3, ncol=3, columnspacing=1.2)
+
+
+def _gallery_row_label(fig, size, y, text):
+    fig.text(0.15 / size[0], y, text, ha="left", va="center", fontsize=8, color=pl.INK,
+             linespacing=1.4)
+
+
+def galleries(stage_dir, df, out):
+    """Snapshot galleries, for reading the order measures by eye (canonical runs only).
+      gallery_agreement.png            A* at GALLERY_LEVELS_A, in three composition classes
+                                       with different random baselines sum x^2;
+      gallery_species_segregation.png  max_X A*_X at GALLERY_LEVELS_SEG, three-species
+                                       compositions, in rows where A* agrees with it or reads
+                                       much lower (and why);
+      gallery_picks.csv                the run behind each panel.
+    Each panel: among gallery_candidates() whose run mean is within GALLERY_WINDOW of the
+    target, the closest run, then its measurement snapshot closest to the target. Every number
+    printed is computed from the snapshot shown. Returns the picks table."""
+    cands = gallery_candidates(df)
+    if cands.empty:
+        return pd.DataFrame()
+    shape = (int(cands.n_rows.iloc[0]), int(cands.n_cols.iloc[0]))
+    cands = cands[(cands.n_rows == shape[0]) & (cands.n_cols == shape[1])]
+    observer = ob.Observer(fs.build_lattice(*shape))
+    aspect = (1.5 * shape[1]) / (np.sqrt(3) / 2 * shape[0])     # as in snapshot_mosaic
+    common = (f"Canonical snapshots, {shape[0]}×{shape[1]}, one pixel per site (alternation shows "
+              f"as a checkerboard). Runs at T ≥ {GALLERY_T_MIN:g} that pass the drift check; "
+              f"every number is computed from the snapshot shown.")
+
+    def params_lines(run):
+        return [f"{_ratio_label(run)}  ·  T = {run['T']:g}",
+                f"V_GP = {pl._fmt(run.V_GP)},  V_PP = {pl._fmt(run.V_PP)}"]
+
+    def record(gallery, row, target, run, v):
+        return dict(gallery=gallery, row=row.replace("\n", " "), target=target, run_id=run.run_id,
+                    T=run["T"], V_GP=run.V_GP, V_PP=run.V_PP, x_G=run.x_G, x_P=run.x_P,
+                    A_star=v["agreement_norm"], raw_A3=v["agreement"] / 3, seg=v["seg_species"])
+
+    picks = []
+    # ---- gallery 1: A*, in three composition classes
+    rows = [("Two species, 1:1", (1, 1, 0)), ("Three species,\n1:1:1", (1, 1, 1)),
+            ("Two species, 5:1", (5, 1, 0))]
+    with plt.rc_context(pl.STYLE):
+        fig, axes, centres, size = _gallery_layout(len(rows), len(GALLERY_LEVELS_A), 0.5, aspect)
+        for i, (label, ratio) in enumerate(rows):
+            x = np.asarray(ratio, float) / sum(ratio)
+            floor = lowest_agreement(ratio)
+            _gallery_row_label(fig, size, centres[i], f"{label}\n\nrandom: A/3 = "
+                               f"{(x ** 2).sum():.2f}\nlowest A*: {_fmt2(floor)}")
+            sel = _with_ratio(cands, ratio)
+            for j, target in enumerate(GALLERY_LEVELS_A):
+                ax = axes[i][j]
+                if target < floor - 1e-9:
+                    _gallery_blank(ax, f"A* ≈ {_fmt2(target)}\n\nimpossible here:\n"
+                                       f"lowest A* is {_fmt2(floor)}")
+                    continue
+                got = _gallery_pick(stage_dir, sel, "agreement_norm", target, observer)
+                if got is None:
+                    _gallery_blank(ax, f"A* ≈ {_fmt2(target)}\n\nno run this close\nin the sweep")
+                    continue
+                run, s, v = got
+                _gallery_draw(ax, s, shape, f"A* = {_fmt2(v['agreement_norm'])}",
+                              params_lines(run) + [f"raw A/3 = {v['agreement'] / 3:.2f}"])
+                picks.append(record("A*", label, target, run, v))
+        _gallery_header(fig, size, "What values of the normalized agreement A* look like",
+                        "A* = (A/3 − Σx²) / (1 − Σx²):  0 = as random as a random arrangement at "
+                        "that composition;  1 = no unlike neighbours;  < 0 = unlike neighbours "
+                        "preferred (alternation).\nThe rows differ in their random baseline Σx², "
+                        "so the same raw A/3 means different things;  compare the raw A/3 under "
+                        "each panel.\n" + common)
+        fig.savefig(Path(out) / "gallery_agreement.png", dpi=150)
+        plt.close(fig)
+
+    # ---- gallery 2: max_X A*_X, three-species compositions
+    tern = cands[np.all(_fractions(cands) > TOL, axis=1)]
+    lower = tern[tern.seg_species - tern.agreement_norm >= 0.3]
+    rows2 = [  # label, candidates, lowest possible score in this row
+        ("A* agrees\n(within 0.1)", tern[(tern.agreement_norm - tern.seg_species).abs() <= 0.1],
+         -1.0),
+        ("A* lower by ≥ 0.3:\na separating phase\nis itself a mixture\n(no A*_X below −0.1)",
+         lower[lower.minX >= -0.1], -0.1),
+        ("A* lower by ≥ 0.3:\nsome species\nalternate\n(an A*_X below −0.3)",
+         lower[lower.minX <= -0.3], -1.0)]
+    with plt.rc_context(pl.STYLE):
+        fig, axes, centres, size = _gallery_layout(len(rows2), len(GALLERY_LEVELS_SEG), 0.62,
+                                                   aspect, w=1.5, gx=0.32)
+        for i, (label, sel, floor) in enumerate(rows2):
+            _gallery_row_label(fig, size, centres[i], label)
+            for j, target in enumerate(GALLERY_LEVELS_SEG):
+                ax = axes[i][j]
+                if target < floor - 1e-9:
+                    _gallery_blank(ax, f"max A*_X ≈ {_fmt2(target)}\n\nimpossible in this row")
+                    continue
+                got = _gallery_pick(stage_dir, sel, "seg_species", target, observer)
+                if got is None:
+                    _gallery_blank(ax, f"max A*_X ≈ {_fmt2(target)}\n\nno run like this\n"
+                                       f"in the sweep")
+                    continue
+                run, s, v = got
+                eligible = [x for x in ob.SPECIES if v[f"frac_{x}"] >= MIN_FRACTION]
+                top = max(eligible, key=lambda x: v[f"agreement_norm_{x}"])
+                per = " · ".join(f"{x} {_fmt2(v[f'agreement_norm_{x}'])}" for x in ob.SPECIES)
+                _gallery_draw(ax, s, shape, f"max A*_X = {_fmt2(v['seg_species'])} ({top})",
+                              params_lines(run) + [f"A* = {_fmt2(v['agreement_norm'])}", per],
+                              title_size=8.5)
+                picks.append({**record("per-species", label, target, run, v),
+                              **{f"A_star_{x}": v[f"agreement_norm_{x}"] for x in ob.SPECIES}})
+        _gallery_header(fig, size, "What values of the per-species score max_X A*_X look like",
+                        "A*_X = (A_X/3 − x_X) / (1 − x_X), with A_X the agreement averaged over "
+                        "the sites of species X; the score is the largest A*_X over species with "
+                        f"x_X ≥ {MIN_FRACTION:g}.\nTop row: A* tells the same story.  Middle row: "
+                        "A* is much lower because a separating phase is itself a mixture, whose "
+                        "unlike contacts A* counts as disagreement.\nBottom row: A* is much lower "
+                        "because some species alternate: A* averages their negative A*_X with the "
+                        "positive score of the species that clusters.\nUnder each panel: "
+                        "composition and T; couplings; A*; then A*_G · A*_P · A*_E.  Three-species "
+                        "compositions only (on a two-species 1:1 mixture the two scores are "
+                        f"equal). Canonical runs at T ≥ {GALLERY_T_MIN:g} that pass the drift "
+                        "check; numbers from the snapshot shown.")
+        fig.savefig(Path(out) / "gallery_species_segregation.png", dpi=150)
+        plt.close(fig)
+    picks = pd.DataFrame(picks)
+    picks.to_csv(Path(out) / "gallery_picks.csv", index=False)
+    return picks
+
+
+PURE_FRACTION = 0.95    # grand canonical: a run is "pure X" when species X fills more than this
 HYSTERESIS_SPREAD = 0.1  # starts ending further apart than this in x_E or x_G: hysteresis
 PHASE_ORDER = ["G", "P", "E", "alt", "seg", "mix"]
 PHASE_SHORT = {"G": "G", "P": "P", "E": "E", "alt": "a", "seg": "s", "mix": "m"}
@@ -578,9 +905,9 @@ def main():
         df = collect(out_dir / stage, an / f"observables_{stage}.csv")
         if df.empty:
             continue
-        flagged = df[df.drift_z_energy.abs() > 3]
-        print(f"  {stage}: {len(flagged)} of {len(df)} runs drifted (|z| > 3 between the halves "
-              f"of the measurement window)")
+        flagged = df[df.drift_z_energy.abs() > DRIFT_Z]
+        print(f"  {stage}: {len(flagged)} of {len(df)} runs drifted (|z| > {DRIFT_Z:g} between "
+              f"the halves of the measurement window)")
         flagged[["run_id", "V_GP", "V_PP", "x_G", "x_P", "h_G", "h_P", "T", "drift_z_energy"]] \
             .to_csv(an / f"drifting_runs_{stage}.csv", index=False)
         if stage == "canonical":
@@ -592,6 +919,9 @@ def main():
             print(val.to_string(index=False, float_format=lambda x: f"{x:.3f}"))
             if not args.no_figures:
                 canonical_figures(df, onsets, val_runs, res_dir)
+            # mosaics and galleries do not depend on the threshold: only the default run
+            # (re)writes them, into analysis/ itself
+            if not args.no_figures and res_dir == an:
                 mos = an / "mosaics"
                 mos.mkdir(exist_ok=True)
                 couplings = MOSAIC_COUPLINGS if not args.mosaic else \
@@ -600,6 +930,8 @@ def main():
                     for T in sorted(df["T"].unique()):
                         snapshot_mosaic(out_dir / stage, df, vgp, vpp, T,
                                         mos / f"mosaic_VGP{vgp:g}_VPP{vpp:g}_T{T:g}.png")
+                picks = galleries(out_dir / stage, df, an)
+                print(f"  galleries: {len(picks)} snapshots picked (gallery_*.png)")
         elif not args.no_figures:
             gc_figures(df, an)
     print(f"analysis written to {an}")
