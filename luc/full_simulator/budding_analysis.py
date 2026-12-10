@@ -254,9 +254,14 @@ def evolution_figure(out_dir, runs, path, times=(0, 30, 60, 100, 150, 200, 275, 
     ts = np.array(r0["snapshot_sweeps"]) * r0["t_sweep_s"]
     pick = sorted({int(np.argmin(np.abs(ts - x))) for x in times})
 
+    pol_on = any(int(np.max(r.get("n_P", [0]))) > 0 for r in runs)
     fig = plt.figure(figsize=(15, 9.6))
     gs = fig.add_gridspec(3, 6, height_ratios=[1.0, 1.25, 1.25], hspace=0.32, wspace=0.06)
-    ax = fig.add_subplot(gs[0, :])
+    if pol_on:      # a separate panel for the Gag-Pol share (never a second y-axis)
+        top = gs[0, :].subgridspec(1, 2, width_ratios=[2.3, 1.0], wspace=0.16)
+        ax, axp = fig.add_subplot(top[0, 0]), fig.add_subplot(top[0, 1])
+    else:
+        ax = fig.add_subplot(gs[0, :])
     for r in runs:
         t = np.array(r["sweeps"]) * r["t_sweep_s"]
         f = _n(r) / bs.N_SHELL
@@ -274,9 +279,14 @@ def evolution_figure(out_dir, runs, path, times=(0, 30, 60, 100, 150, 200, 275, 
             mec=SPECIES_COLOUR[fs.G], mew=1.5, zorder=4, label="frames below")
     sp = r0["spec"]
     tau = sp.get("tau", 0.0)
-    ax.set_title(f"|V_GG| = {sp['V_GG']:g} kT,  Delta = {sp['Delta']:g} kT,  tau = {tau:.3g} "
-                 f"(sigma = {tau * bs.KT_J / (bs.AREA_SITE_NM2 * 1e-18) * 1e3:.2f} mN/m),  "
-                 f"E_a = {bs.Ea_from_p_flip(sp['p_flip']):.2f} kT", fontsize=10)
+    title = (f"|V_GG| = {sp['V_GG']:g} kT,  Delta = {sp['Delta']:g} kT,  tau = {tau:.3g} "
+             f"(sigma = {tau * bs.KT_J / (bs.AREA_SITE_NM2 * 1e-18) * 1e3:.2f} mN/m),  "
+             f"E_a = {bs.Ea_from_p_flip(sp['p_flip']):.2f} kT")
+    if pol_on:
+        title += (f"\nGag-Pol: V_GP = {sp.get('V_GP', 0):g}, V_PP = {sp.get('V_PP', 0):g}, "
+                  f"V_PE = {sp.get('V_PE', 0):g} kT;  arrives 1:{float(sp.get('pol_ratio') or 0):g};  "
+                  f"Gag <-> Gag-Pol exchange {'on' if sp.get('exchange', True) else 'off'}")
+    ax.set_title(title, fontsize=10)
     ax.set_xlabel("physical time (s)")
     ax.set_ylabel("f = N / N_shell")
     ax.set_ylim(0, max(0.75, plateau * 1.12))
@@ -284,11 +294,33 @@ def evolution_figure(out_dir, runs, path, times=(0, 30, 60, 100, 150, 200, 275, 
         ax.spines[s_].set_visible(False)
     ax.grid(alpha=0.25, lw=0.6)
     ax.legend(fontsize=8, loc="lower right", frameon=False)
+    if pol_on:
+        for r in runs:
+            t = np.array(r["sweeps"]) * r["t_sweep_s"]
+            nocc, nP = np.array(r["n_occ"], float), np.array(r["n_P"], float)
+            fr = 100.0 * uniform_filter1d(nP / np.maximum(nocc, 1), 25)   # 0/1, not NaN, at start
+            fr[nocc == 0] = np.nan
+            main = r is r0
+            axp.plot(t, fr, lw=1.6 if main else 1.0,
+                     color=SPECIES_COLOUR[fs.P] if main else "#a6a6a6", zorder=3 if main else 2)
+        ratio = float(sp.get("pol_ratio") or 20.0)
+        axp.axhline(100.0 / (1.0 + ratio), color="k", ls="--", lw=1.0,
+                    label=f"cytosol, 1:{ratio:g} = {100.0 / (1.0 + ratio):.1f}%")
+        axp.set_xlabel("physical time (s)")
+        axp.set_ylabel("Gag-Pol share of bound (%)")
+        axp.set_ylim(bottom=0)
+        for s_ in ("top", "right"):
+            axp.spines[s_].set_visible(False)
+        axp.grid(alpha=0.25, lw=0.6)
+        axp.legend(fontsize=8, loc="upper right", frameon=False)
 
     for k, i in enumerate(pick[:12]):
         a = fig.add_subplot(gs[1 + k // 6, k % 6])
         s = snaps[i]
-        _draw_lattice(a, lat, s)
+        if pol_on:
+            _draw_pol(a, lat, s, size=4.0)       # Gag-Pol enlarged: the minority to be seen
+        else:
+            _draw_lattice(a, lat, s)
         sz = bs.island_sizes(s, lat.bonds)
         n_isl = int((sz >= 5).sum())
         nP = int((s == fs.P).sum())
@@ -296,7 +328,8 @@ def evolution_figure(out_dir, runs, path, times=(0, 30, 60, 100, 150, 200, 275, 
                     f"{n_isl} island{'s' if n_isl != 1 else ''}"
                     + (f", {nP} Pol" if nP else ""), fontsize=8.5)
     fig.suptitle("One bud forming in a virion-sized patch (64 x 56 honeycomb, periodic; each "
-                 "frame centred on the bud).  Blue = Gag, orange = Gag-Pol, grey = bare membrane.",
+                 "frame centred on the bud).  Blue = Gag, orange = Gag-Pol"
+                 + (" (drawn enlarged)" if pol_on else "") + ", grey = bare membrane.",
                  fontsize=10.5)
     fig.savefig(path, dpi=130, bbox_inches="tight")
     plt.close(fig)

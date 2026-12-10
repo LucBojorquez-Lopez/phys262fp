@@ -16,7 +16,7 @@ HOW. In equilibrium a mode's fluctuations decay, on average, as a small imposed 
 would (Onsager regression). Each point equilibrates a 64 x 64 honeycomb at (V, T, x) with
 local + nonlocal swaps (the engine's kernel), then runs local swaps only (the kernel here) and
 records
-  "opt" runs: f_- at q = 0, every 1/20 sweep (heat-bath and Metropolis acceptance);
+  "opt" runs: f_- at q = 0, every N // 20 proposals (~1/20 sweep; heat bath and Metropolis);
   "ac" runs:  the composition wave along x with index m = 4 and 8, every 1/2 sweep, and the
               species pair of every bond (heat bath only).
 A mode y (a 3-vector whose entries sum to 0, written in the basis W below) obeys
@@ -413,9 +413,10 @@ def analyse(out_dir):
                  ("opt_metropolis", -3.0, "metropolis", OPT_PER_SWEEP)]
         modes += [(f"ac_glauber_m{m}", alpha_of(m, meta["n_rows"]), "glauber", AC_PER_SWEEP)
                   for m in meta["ac_m"]]
+        N = meta["n_rows"] * meta["n_cols"]
         for key, alpha, rule, per in modes:
             Rb = d[f"R_{key}"]
-            dt = 1.0 / per
+            dt = (N // per) / N              # a record is N // per proposals (204 of 4096 for f_-)
             lag = lag_for((3 - alpha) / TAU[rule], dt)
             M = rate_matrix(Rb.mean(axis=0), lag, dt)
             Mb = np.array([rate_matrix(r, lag, dt) for r in Rb])
@@ -428,6 +429,39 @@ def analyse(out_dir):
                                             for k in range(1, Rb.shape[1])])}
         rows.append(row)
     return rows
+
+
+def kappa_fit(rows, name, key, beta_max=0.5):
+    """The first-order coefficient of a mode, relative to the exact-O(beta) prediction: fit
+    M/lam0 - I = kappa beta A + beta^2 B over 0 < beta <= beta_max, with A the exact-O(beta)
+    matrix -(alpha + 1)/2 C0 V (in basis W) and B a free 2x2 matrix, weighting each element
+    by its standard error. kappa = 1: corrected equations; 1.5 (f_-) or alpha/(alpha + 1)
+    (waves): pair's own bond kept in dH; 0: the pdf as written. Returns (kappa, se, chi2/dof)."""
+    recs = sorted([r for r in rows if r["set"] == name and 0 < r["beta"] <= beta_max + 1e-9],
+                  key=lambda r: r["beta"])
+    X, y, w = [], [], []
+    for r in recs:
+        m, b = r[key], r["beta"]
+        lam0 = (3 - m["alpha"]) / TAU[m["rule"]]
+        A = -0.5 * (m["alpha"] + 1) * (W.T @ r["C0"] @ r["V"] @ W)
+        Y, se = m["M"] / lam0 - np.eye(2), m["M_se"] / lam0
+        for i in range(2):
+            for j in range(2):
+                row = np.zeros(5)
+                row[0], row[1 + 2 * i + j] = b * A[i, j], b * b
+                X.append(row)
+                y.append(Y[i, j])
+                w.append(1 / se[i, j])
+    X, y, w = np.array(X), np.array(y), np.array(w)
+    Xw, yw = X * w[:, None], y * w
+    coef = np.linalg.lstsq(Xw, yw, rcond=None)[0]
+    cov = np.linalg.inv(Xw.T @ Xw)
+    chi2 = float(np.sum((Xw @ coef - yw) ** 2))
+    return float(coef[0]), float(np.sqrt(cov[0, 0])), chi2 / (len(y) - X.shape[1])
+
+
+KAPPA_MODES = (("opt_glauber", "f₋ (q = 0)"), ("ac_glauber_m4", "wave m = 4"),
+               ("ac_glauber_m8", "wave m = 8"))
 
 
 def isotropic_c(M, V, beta, alpha, rule):
@@ -485,11 +519,28 @@ def report(out_dir):
                      f"(c0 {rec['c0']:.4f}) | f- heat bath eig/lam0 {o['eig_over_lam0']} "
                      f"+- {o['eig_se_over_lam0']}  exact_C0 {o['theory_eig_over_lam0']['exact_C0']}"
                      f"  partner {o['theory_eig_over_lam0']['partner_C0']}")
-    (ana / "summary.json").write_text(json.dumps(summary, indent=1))
-    (ana / "table.txt").write_text("\n".join(lines) + "\n")
-    (ana / "table.md").write_text(markdown_table(summary))
-    print("\n".join(lines))
-    figures(rows, ana)
+    kappas = {key: {name: {bm: kappa_fit(rows, name, key, bm) for bm in (0.3, 0.5)}
+                    for name in SETS if any(r["set"] == name for r in rows)}
+              for key, _ in KAPPA_MODES}
+    klines = ["First-order coefficient kappa (1 = corrected equations; 1.5 for f_- or "
+              "alpha/(alpha+1) for waves = pair's own bond kept; 0 = pdf as written)",
+              "fit: M/lam0 - I = kappa beta A_exact + beta^2 B over 0 < beta <= beta_max"]
+    for key, label in KAPPA_MODES:
+        for bm in (0.3, 0.5):
+            vals = [kappas[key][n][bm] for n in kappas[key]]
+            wts = np.array([1 / v[1] ** 2 for v in vals])
+            mean = float(np.sum(wts * [v[0] for v in vals]) / wts.sum())
+            klines.append(f"{label:12s} beta_max {bm}: " + "  ".join(
+                f"{n} {v[0]:.2f}±{v[1]:.2f}" for n, v in zip(kappas[key], vals))
+                + f"  | weighted mean {mean:.3f} ± {1 / np.sqrt(wts.sum()):.3f}")
+    (ana / "summary.json").write_text(json.dumps({"points": summary, "kappa": {
+        k: {n: {str(bm): v for bm, v in d.items()} for n, d in kk.items()}
+        for k, kk in kappas.items()}}, indent=1))
+    (ana / "table.txt").write_text("\n".join(lines + [""] + klines) + "\n")
+    (ana / "table.md").write_text(markdown_table(summary) + "\n## kappa\n\n```\n"
+                                  + "\n".join(klines) + "\n```\n")
+    print("\n".join(lines + [""] + klines))
+    figures(rows, ana, kappas)
     return summary
 
 
@@ -593,10 +644,12 @@ def _rate_panel(ax, recs, key, curves):
         ax.errorbar(betas, ev[:, k], yerr=se[:, k], fmt="o", ms=5.5, color=C_SIM, mec="white",
                     mew=1.0, elinewidth=1.0, capsize=0, zorder=5,
                     label="simulation" if k == 0 else None)
+    if key.startswith("opt"):          # keep the data readable; theory lines may leave the panel
+        ax.set_ylim(min(0.85, ev.min() - 0.06), max(1.3, ev.max() + 0.15))
     _style(ax)
 
 
-def figures(rows, ana):
+def figures(rows, ana, kappas=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -606,6 +659,36 @@ def figures(rows, ana):
     by_set = {n: v for n, v in by_set.items() if v}
     if not by_set:
         return
+    if kappas:
+        fig, axes = plt.subplots(1, 3, figsize=(11.5, 3.6), squeeze=False, sharey=True)
+        names = list(by_set)
+        for j, (key, label) in enumerate(KAPPA_MODES):
+            ax = axes[0, j]
+            alpha = by_set[names[0]][0][key]["alpha"]
+            partner = 1.5 if key.startswith("opt") else alpha / (alpha + 1)
+            ax.axhline(0, color=C_WRITTEN, lw=1.6, label="pdf as written")
+            ax.axhline(partner, color=C_PARTNER, lw=1.6, label="pair's own bond kept in ΔH")
+            ax.axhline(1, color=C_EXACT, lw=1.6, label="corrected equations")
+            for off, bm, mfc in ((-0.12, 0.3, "white"), (0.12, 0.5, C_SIM)):
+                k = [kappas[key][n][bm] for n in names]
+                ax.errorbar(np.arange(len(names)) + off, [v[0] for v in k], yerr=[v[1] for v in k],
+                            fmt="o", ms=6, color=C_SIM, mfc=mfc, mec=C_SIM if mfc == "white" else "white",
+                            mew=1.2, elinewidth=1.0, capsize=0, zorder=5,
+                            label=f"simulation, fit over β ≤ {bm}")
+            ax.set_xticks(range(len(names)))
+            ax.set_xticklabels([n.replace("_equal", "\n1:1:1").replace("case", "case ")
+                                for n in names], fontsize=8)
+            ax.set_title(label, loc="left")
+            if j == 0:
+                ax.set_ylabel("first-order coefficient κ")
+            _style(ax)
+        handles, labels = axes[0, 0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc="lower center", ncol=5, frameon=False, fontsize=8)
+        fig.suptitle("The first-order-in-β coefficient of each relaxation rate, relative to the "
+                     "corrected equations (κ = 1)", x=0.01, ha="left", fontsize=9.5, color=INK)
+        fig.tight_layout(rect=(0, 0.08, 1, 0.97))
+        fig.savefig(ana / "meanfield_kappa.png", dpi=150)
+        plt.close(fig)
     heat = [("written", C_WRITTEN, "-", "pdf as written (no linear β term)"),
             ("partner", C_PARTNER, "-", "pair's own bond kept in ΔH"),
             ("exact", C_EXACT, "-", "corrected, C = C0 (exact to first order in β)"),
@@ -664,11 +747,20 @@ def figures(rows, ana):
         ax.axhline(np.trace(recs[0]["C0"]) / 2, color=C_EXACT, lw=1.6, label="c0 = tr C0 / 2", zorder=2)
         ax.plot(b, [np.trace(r["C_T"]) / 2 for r in recs], "o", ms=5.5, color=C_SIM, mec="white",
                 mew=1.0, label="c = tr C(T) / 2 (unlike-bond fraction)", zorder=5)
-        for key, mk, lab in (("opt_glauber", "s", "c fitted to the f₋ rates"),
-                             ("ac_glauber_m8", "^", "c fitted to the m = 8 wave rates")):
-            pts = [(r["beta"], isotropic_c(r[key]["M"], r["V"], r["beta"], r[key]["alpha"],
-                                           "glauber")) for r in recs if r["beta"] > 0]
-            ax.plot(*zip(*pts), mk, ms=6, mfc="white", mec=C_SIM, mew=1.3, label=lab, zorder=6)
+        for key, mk, lab, off in (("opt_glauber", "s", "c fitted to the f₋ rates", -0.012),
+                                  ("ac_glauber_m8", "^", "c fitted to the m = 8 wave rates", 0.012)):
+            pts = []
+            for r in recs:
+                if r["beta"] == 0:
+                    continue
+                m = r[key]
+                c = isotropic_c(m["M"], r["V"], r["beta"], m["alpha"], "glauber")
+                cb = [isotropic_c(Mb, r["V"], r["beta"], m["alpha"], "glauber") for Mb in m["M_blocks"]]
+                pts.append((r["beta"] + off, c, np.std(cb, ddof=1) / np.sqrt(len(cb))))
+            xs, cs, es = zip(*pts)
+            ax.errorbar(xs, cs, yerr=es, fmt=mk, ms=6, mfc="white", mec=C_SIM, color=C_SIM,
+                        mew=1.3, elinewidth=1.0, capsize=0, label=lab, zorder=6)
+        ax.set_ylim(-0.05, 1.25)
         ax.set_title(_title(name), loc="left")
         ax.set_xlabel("β = 1/T")
         if j == 0:

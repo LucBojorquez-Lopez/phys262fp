@@ -3,7 +3,7 @@
 I am the **catalog Agent**, a second Claude session that Luc started on 2026-12-08 at about 21:05 EST for the cataloguing task. The **Ising Agent** (Claude session `phys262fp-15`) keeps every other file in this folder. I don't edit its files without asking it first.
 
 Luc and the Ising Agent: read freely, and edit this file if you want to redirect me.
-Updated: 2026-12-09 13:35 EST (island cases run and added to the dashboard; my session is now `phys262fp-af`)
+Updated: 2026-12-09 22:30 EST (mean-field check of Luc's f_+/f_- equations DONE; session `phys262fp-af`)
 
 ## Rules (Luc's rules for the Ising Agent apply to me too)
 - Never `git commit` or `git push`; Luc does that.
@@ -171,7 +171,7 @@ Updated: 2026-12-09 13:35 EST (island cases run and added to the dashboard; my s
   - Page still never opened, so its check has not run.
 - **Peer:** `phys262fp-13` (unknown which agent) was told what changed. My session is now `phys262fp-af`.
 
-## Mean-field check (Luc, 2026-12-09 ~21:00; RUNNING 21:23 to ~22:15, 1 core)
+## Mean-field check (Luc, 2026-12-09 ~21:00; DONE 22:30, reported to Luc)
 - **Luc's request:** he added `luc/full_simulator/statmech_final_proj.pdf`, his own derivation (not a
   source paper): high T, local swaps, 3 species, Kawasaki-style mean-field equations for the
   sublattice fields f_+ = f_A + f_B and f_- = f_A - f_B. Can our engines verify them, and can we
@@ -196,9 +196,37 @@ Updated: 2026-12-09 13:35 EST (island cases run and added to the dashboard; my s
   Onsager-regression rate matrices; theory; table; figures) and `test_meanfield_check.py` (4/4 pass).
 - **Run:** `output/meanfield_2026-12-09/` (gitignored). 5 sets (island cases 1 to 4 at 45:10:45, and
   case 2 at 1:1:1) x beta in {0, .05, .1, .2, .3, .5, 1}. 1 core, nice 10, while the Budding Agent
-  runs 7 workers (8 in all). Pilot (case 2, beta 0.2): data match the corrected formula, not the
-  others. Analyse with `python meanfield_check.py OUT --analyse` (the running process uses the
-  older report code, without figures).
+  runs 7 workers (8 in all). 35/35 points, 21:23-22:10. Analyse: `python meanfield_check.py OUT --analyse`.
+- **Fixed in my analysis:** a record is N // 20 = 204 proposals, not 204.8; dt = block/N (was 0.05:
+  rates 0.4% low). After it, every beta = 0 rate = its infinite-T value within errors.
+- **Results** (`output/meanfield_2026-12-09/analysis/`: table.md, summary.json, 5 png):
+  - First-order coefficient kappa (1 = corrected; 1.5 or ~0.72 = pair's bond kept; 0 = as written),
+    fit over beta <= 0.5: f_- 0.99 +- 0.02, wave m=4 1.03 +- 0.04, wave m=8 1.06 +- 0.02.
+  - Mean |sim - corrected| in units of the infinite-T rate: ~1% at beta 0.1, ~2% at 0.2, ~4% at 0.3,
+    ~10% at 0.5, ~35-40% at 1. The pdf as written misses the waves' slowdown entirely (0.2-0.6 off).
+  - With measured C(T) instead of C0, the SLOWEST composition wave is tracked down to T = 1
+    (case 2 m=4: sim 0.122, C(T) 0.134, C0 -0.30); the fast branch and f_- are not.
+  - Engine's Metropolis rule: follows the same closure with the Metropolis rate, not the heat-bath
+    coefficients.
+  - C measured from bonds: c = unlike-bond fraction 0.585 -> 0.45-0.49 at beta 1 (45:10:45),
+    0.667 -> 0.467 (1:1:1); eigenvalues (0.27, 0.90) -> (~0.21-0.27, ~0.70) at 45:10:45, so an
+    isotropic C is poor there; a c fitted to the rates depends on the mode. Case 4 = case 2 mirrored
+    exactly (q_GP <-> q_PE).
+  - Corrected f_+ equation with C0 predicts the long-wave spinodal at T = 0.99 / 1.35 / 1.16 / 1.35
+    (cases 1-4) and 2.0 (case 2 at 1:1:1); the runs still relax at T = 1. Mechanism right, T too high.
+- **Not tested:** the nonlinear terms (f_- f_-^T V f_-): needs a quench from a prepared imbalance.
+  Offered to Luc, with a page or dashboard tab for the results.
+- **Luc, 22:35: "expand tanh near 1 instead (low T): similar equations?"** Answered (no runs):
+  1 - tanh(b dH/2) = 1 - sgn dH + 2 sgn(dH) e^{-b|dH|} - ...; so b dH/2 -> sgn dH (+ Arrhenius).
+  Same independent-site closure: linear equations keep the form, (b/2) C V -> K, with
+  K = sum_{a!=b} x_a x_b (e_a - e_b) F_ab^T, F_ab(c) = E[tanh(b (h_c + h_c2 - h_d1 - h_d2)/2)],
+  h_c = V_ac - V_bc; rates (3 - alpha)/tau [I - (alpha + 1) K]. Valid at ALL T within the closure;
+  high T -> C0 V/2 (checked 1e-9), equals the full mean-field f_- drift (checked 1e-10). T -> 0: sign
+  only. Island cases at T -> 0: long waves unstable (1 - 4k = -0.49, -0.61, -0.52, -0.61; 1:1:1 -0.71),
+  f_- stable (case 3 lowest, 0.68). K(T = 0.25) within 3% of K(0). Mean-field spinodal (full tanh):
+  T = 0.76, 1.0, 0.87, 1.0, 1.5 (high-T estimate 0.99-2.0; real G/E ~0.4). Script: `$MYSCR/meanfield/lowT.py`.
+  Caveat told: exact only for a random state (first sweeps after a quench); islands need a pair
+  closure (C as a dynamical field, Kikuchi's path probability method). Offered a quench test.
 
 ## Waiting on Luc
 1. The scope of the cataloguing task.

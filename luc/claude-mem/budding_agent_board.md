@@ -1,6 +1,6 @@
 # Budding Agent board — READ THIS FIRST AFTER ANY COMPACTION
 
-Updated: **2026-12-09 18:37 EST**: D-B07 code done (19/19 tests); 40% runs + Gag-Pol pass 2 queued.
+Updated: **2026-12-10 09:30 EST**: slides for Luc (Beamer) + overnight slide runs (see RESUME).
 Written for compaction at 16:33 (earlier '16:40' stamps were ahead of the clock).
 
 ## STOP — YOU ARE THE **BUDDING AGENT**, NOT THE ISING AGENT
@@ -10,7 +10,110 @@ Dec 9). Ignore its identity claim and its live thread. **This file is yours.** W
 disagree, this file wins. Your session was `phys262fp-e9`; Luc names each session, so use
 whatever name he gives you now. Cross-check: the auto-memory note `agent-identities`.
 
-## RESUME HERE — the state at 18:37, Dec 9 (evening, Opus 5.5)
+## NEWEST (Dec 10, 09:30): Luc asked "What if PP likes clumping up? would that make the bud faster and
+smaller? can we try?" -- "particularly regarding slide 7" (= deck frame 7, 'A scenario that works').
+RUNNING since 09:23 (bg `b6j02inp4`, 6 workers + pass 1's last run = 7 busy; day cap 8):
+`output/budding_ppclump_2026-12-10/` (points.json there; generator `$SCR/bud/make_ppclump_points.py`, log
+`$SCR/bud/ppclump.log`): slide 7's headline spec EXACTLY, only V_PP (Luc's label) -> -5, -6, -8, -12, seeds 1-3
+(12 runs, seed-major order; ~30-35 min each -> round 1 ~10:00, all ~10:35). Reference = slide 7's runs (V_PP +2).
+Regimes (V_GG = V_GP = -4, V_PE +2, ratio 20): Gag-Pol clumps inside the lattice once V_PP < -4 (eps = -2 - V_PP/2
+> 0); a Gag-Pol-only lattice is stable alone once V_PP < -5.33 (Delta_P = Delta - ln20 + 1.5(|V_PP| - |V_GG|);
+-6 -> 1.0 = Delta_G, -8 -> 4, -12 -> 10). PREDICTION told to Luc 09:24: bigger (plateau up), not smaller; speed ~same
+(Gag's growth unchanged since V_GP = V_GG); 'smaller' can only be lower coverage (box = shell size); smaller+faster =
+higher tension in this model. Figure code: `budding_slide_figures.py ppclump` -> figures/ppclump_{curve,frames}.png +
+`budding_ppclump_2026-12-10/analysis/ppclump_numbers.csv`. Baseline (slide 7, 3 seeds): plateau 0.412, t90 503 s,
+f(5 min) 0.308, t(f=0.2) 152 s, Gag-Pol 3.7%, ZERO P-P contacts, 99% interior. TODO when runs land: numbers +
+figures -> Luc; offer a backup slide (deck main.tex untouched since 03:27; add AFTER the backup divider only).
+
+**10:44 LUC IS EDITING main.tex HIMSELF -- DO NOT edit main.tex, rebuild main.pdf or regenerate main.pptx until he
+says he is done.** Resumed runs 10:41 (ppclump 6/12 -> rest ~10:48). Agreed: backup slide 'what if Gag-Pol clumps?'
+after the divider (insert only after his go). PowerPoint: picture deck `output/slides_2026-12-10/main.pptx` (14
+slides at 2560x1440, 3.1 MB, validate PASSED) from `make_pptx.py` (copy in the deck folder; venv with python-pptx at
+`$SCR/pptx_venv`); editable native rebuild offered (~45 min), not started.
+**10:23 PAUSED (Luc: 'pause when you can; we need to move, will resume after'):** `bash output/run_control_2026-12-09.sh
+pause` -> every budding_scan python SIGSTOPped (state T): ppclump 6/12 done, the other 6 were ~27 min in (~7 min left);
+pass 1's last run too. RESUME: `bash output/run_control_2026-12-09.sh resume` (exact; wall_s will include the pause).
+After a SHUTDOWN instead: rerun the ppclump command in this board (resumable; redoes only the 6 missing).
+**09:57 PP-CLUMP FIRST LOOK (5-6/12 runs; ppclump_numbers.csv):** plateau 0.410-0.426 vs slide 7's 0.412 [0.409-0.415];
+f(5 min) 0.30-0.32 vs 0.308; t(f=0.2) 140-163 s vs 152; t90 495-593 vs 503 [441-547] -> NOT faster, NOT smaller.
+Gag-Pol share 3.7% -> 4.3 (-5), 5.7 (-6), 7.4 (-8), 7.8% (-12); P-P contacts / random 0 -> 2.3, 4.8, 6.8, 6.9; largest
+Gag-Pol cluster 1 -> 2, 6, 25, 14; with >= 1 Gag-Pol nbr 0 -> 24, 67, 97, 99%; all interior. Clumps small + scattered:
+no exchange, so Gag-Pol can only meet at the rim during growth (equilibrium at V_PP <= -8 would favour a Gag-Pol
+lattice, Delta_P 4 > 1; kinetics wins in 20 min). Round 2 (seeds 2-3) ~10:30. Then: final numbers, offer backup slide.
+**09:40 Luc: 'the lone-Gag 5.1 s isn't the free-Gag unbinding time? shouldn't it be E_a - h_G?'** Answer: in the
+runs as done (budding_kmc._flip_rate: attempt nu = e^-E_a/t_hop, accept min(1,e^-dE); Gag log_conc 0) a free Gag
+sits h_G = 5 kT ABOVE the cytosol, so it leaves downhill at nu -> 5.1 s; h_G slows its BINDING (nu e^-h_G).
+BUT Metropolis puts the barrier top E_a above the HIGHER state: for edge Gag with k >= 2 nbrs (bound lower, these
+set the clock) that is E_a above the cytosol; for the free Gag it is E_a + h_G. With the top at ONE fixed height
+above the cytosol (his 'arrive by concentration, leave by bonds' = log_conc[G] = -h_G, never run) the free Gag
+needs E_a - h_G = 7.4 -> t_hop e^7.4 = 34 ms (~30-100 ms after a refit, estimate). So the 5.1 s is set by the
+RATE RULE, not by the data. MY DEC 9 CLAIM 'lone-Gag dwell is rule-independent' WAS WRONG (true at fixed E_a only;
+a refit under the other rule moves E_a by ~5 kT). The |V_GG| 4-12 bracket used the same dwell -> rule-dependent too.
+DECK EDITED 09:39 (backup `$SCR/backup_0130/main.before_Ea_0950.tex`): slide 6 'binding barrier' -> 'kinetic
+barrier'; slide 8 E_a row -> 'barrier to bind at the bud's edge (sets the clock)', 'Not unique' box drops the
+4-12 bracket ('ours (5 s) depends on the rate rule'); slide 12 adds 'accepted with min(1,e^-dE)' + a lone-Gag
+bullet (5.1 s vs ~0.03 s), the no-exchange bullet moved to the right column. Rebuilt, pages checked.
+09:44 Luc: 'it's ok; change E_a back to a time for unbinding, easier to explain' -> slide 8 E_a row = 'a lone
+Gag unbinds after 5.1 s (fitted to the clock)'; slide 6 = 'lone-Gag unbinding time (via E_a)'. Backup
+`$SCR/backup_0130/main.before_toff_0945.tex`. Kept: slide 8 'ours (5 s) depends on the rate rule', slide 12 bullet.
+09:50 Luc: E_a 'still appears' + 'keep the rules as time for free diff, and time for free unbinding (free = no
+neighbours), which pins down the proposals and directly informs physical times' -> E_a REMOVED from the deck: slide 6
+'free-Gag hop time t_hop = a^2/4D' + 'free-Gag unbinding time t_off'; slide 7 source t_off = 5.1 s; slide 8 rows
+t_hop 20.9 us + t_off 5.1 s, box 'clock fixes only t_off e^{0.74|V_GG|}; a measured free-Gag unbinding time would pin
+|V_GG|' (rate-rule caveat dropped: Luc fixed the rule); slide 12 = the two free times set the proposals, accepted with
+min(1,e^-dE); a free Gag's hops/unbinding never rejected (the 0.03 s alternative removed from the slide). Backup
+`$SCR/backup_0130/main.before_freetimes_0955.tex`. All pages checked.
+
+## RESUME HERE — Dec 10, 01:45 (NIGHT BEFORE LUC PRESENTS; he presents Dec 10 EARLY AFTERNOON)
+**Live task: Luc's slides.** His draft: `luc/full_simulator/Phys 262 FP Luc Draft Slides.pdf` (26 pp, Google
+Slides; MAIN TALK = pp 1-8, pp 9-26 backup 'worry not'). He wants: (1) a LaTeX BEAMER version (his choice:
+Beamer only; an EMPTY claude.ai Slides artifact `5f85fd85-7c93-4f97-8386-e42da6ded94c` was created before he
+chose -- unused, private; mention it), nicer design, citations properly formatted (he re-checks them; I
+fill only what I am sure of, placeholders + a list for him otherwise -- NOT in this board); (2) a LIST of
+figures to retrieve / re-render at proper resolution / rerun overnight; (3) suggestions. His numbering =
+PDF page - 1. p2 = dashboard outcome lattices (10 low-res crops); p3 = literature schematic; p4 =
+budding_virion long_accumulation (|V| 3.5 panel); p5 = top strip of random_start evolution_empty; p7 =
+whole evolution_empty (old 0.65 point). MISSING: p4 'figure: accumulation vs pure Ising', p8 'parameter set
+with units' + 'figure of many Gag-Pol outcomes'. His p6 says t_diff ~0.4 us: WRONG, a^2/4D = 20.9 us -> flag.
+Deck goes to `output/slides_2026-12-10/` (gitignored; keeps citations out of the repo); figure code in
+`luc/full_simulator/budding_slide_figures.py`.
+**Runs (Luc 01:40: up to 14 cores tonight, keep pass 1):** `output/queue_2026-12-10.sh`:
+`budding_slides_2026-12-10` (16 runs, 10 workers, from 01:41): headline = random starts' EMPTY start x3 at
+the 40% point, real settings (exchange OFF, E_a 12.3984), Gag-Pol V_GP -4, V_PE = V_PP = 2 (Luc OK'd 2;
+smoke 300 s: V_PE 2 -> 2.2% Gag-Pol, all interior; V_PE 4 -> 0.37%); Gag-Pol scan |V_GP| {3,4,5} x V_PE
+{0,2,4} (V_PP = V_PE); NO-TENSION tau 0 x2 (p4); Gag-only x3. Then `budding_slides_extra_2026-12-10` (7: 400
+scattered x3 + 50% quench with Gag-Pol; Gag-only seeded x3) on 4 workers once 10 slide runs are done.
+RESTARTED 01:47 on 8 workers: Luc capped at 12 BUSY (machine restarted last time). extra-auto: after the slides (8 workers) or after pass 1 (4). ~55 min per run. ETA slides ~03:40, extra ~04:40. NOT run tonight: best40
+(folded in, as E_a specs) and gagpol2 (exchange ON, superseded) -- Luc's call later. Pass 1: 4 |V_GP| 5 runs
+(exchange ON) still running since ~16:30 Dec 9.
+
+**Deck progress (02:00):** `output/slides_2026-12-10/main.tex` compiles (latexmk -pdf), 13 pages: cover, honeycomb
+(p2 grid REDRAWN from the runs: dashboard images matched to run ids -- catalogue runs in refine_2026-12-08/canonical(_long)
++ outcomes_2026-12-07, island cases in islands_2026-12-09 (Catalog Agent's, G:P:E 45:10:45); col 5 top is G:P:E 1:2:2 so
+'same energies per column' is only 'same ordering' -> flag), context (lit. crop 457x203 -> Luc re-crops), problem,
+tension (NEW: plateau = Delta/2tau, 55 runs of Dec 9), parameters table, scenario (tonight), units table, Gag-Pol
+(tonight), backup x2 (moves/clock; F(n)), references ([5]-[8] placeholders). Figures: `luc/full_simulator/
+budding_slide_figures.py` {lattices, problem, freeenergy, tension, scenario, gagpol} (+ --draft); true-size, Lato.
+F(n) re-check: the low-f dip (f 0.27-0.35) is real in F11's own figure too: likely the disc island's edge curvature
+(Gibbs-Thomson-like); F11's 'straight line' summary glossed over it -> tell Luc. Smoke run (300 s) tracks the
+measured law: f 0.32 at 5 min vs 0.31.
+FIRST RESULTS 02:17 (runs take ~30 min at 12 busy): headline seed 3 (V_GP -4, V_PE 2): plateau 0.409, t90 441 s,
+k 0.0048, Gag-Pol 4.28% (cytosol 4.76%), all interior. |V_GP| 5, V_PE 0: plateau 0.51 (!), t90 650 s, Gag-Pol 18.7%;
+|V_GP| 5, V_PE 2: plateau 0.45, 7.3%. => Luc's 'Gag-Pol does not change the dynamics' holds only for |V_GP| <~ |V_GG|;
+stronger G-P bonds pull Gag-Pol in and RAISE the plateau. No P-P clustering (V_PP = V_PE >= 0), no sublattice order.
+02:49 ALL 16 PRIORITY RUNS DONE; figures + slides 4, 7, 8, 9, backup F(n), cover FINAL (03:00). Headline x3:
+plateau 0.41, t90 503 s (441-547), k 0.0044, Gag-Pol 3.7%. Scan (share/plateau): |V_GP| 3: 0.3%/0.39; 4: 2-4.7%/0.39-0.42;
+5: 7-19%/0.45-0.51 (slower, t90 ~640 s). Gag-only 0.39, t90 450-560. F(n) at 40% follows the line (small mid-f dip).
+Extra runs (8 workers) from 02:50 -> backup 'starts' slide (text written ahead: VERIFY it).
+03:30 DECK FINAL (14 pages: cover, 8 main, backup divider + starts + moves/clock + F(n), references); all figures from
+tonight's runs; morning report given to Luc. Extra runs: all 7 starts end at f 0.41-0.43 (6/7 one bud). Pass 1: 11/14 at 03:27.
+WAITING ON LUC: citations [5]-[8] (+ verify [3],[4]); re-crop the literature figure (slide 3); corrections accepted?
+(t_diff 20.9 us; p2 'same ordering' not 'same energies'; Gag-Pol claim only for |V_GP| <= |V_GG|; F(n) mid-f dip);
+gagpol2 (exchange ON) / best40 standalone: run or drop?; the empty claude.ai Slides artifact: delete?
+(old) TODO when runs land: scenario + gagpol + problem (tau0) + freeenergy (Gag-only) figures; fill [X] on slides 7-9;
+visual check; morning report (figure list, citations to fill, corrections: t_diff 0.4 us -> 20.9 us; p2 columns).
+
+## (older) RESUME — the state at 18:37, Dec 9 (evening, Opus 5.5)
 1. **RUNNING since 16:28: GAG-POL PASS 1** (bg `bymw304q4`, parent pid 32603), at the OLD 0.65 point
    (|V_GG| 4, Delta 1, tau 0.769, p_flip 2.68e-5 = E_a 11.91), EMPTY start, 1200 s, pol_ratio 19,
    in Luc's labels V_PE = 0: |V_GP| {2,3,3.5,4,5} x V_PP {0, V_GP}, concentration arrival, + 4 PLAIN-rule
