@@ -135,7 +135,7 @@ def run_observables(res, observer=None):
     after equil_sweeps), plus drift checks on the energy (and composition) series."""
     p = res["params"]
     if observer is None:
-        observer = Observer(fs.build_lattice(p["n_rows"], p["n_cols"]))
+        observer = Observer(fs.build_lattice(p["n_rows"], p["n_cols"], p.get("lattice", "honeycomb")))
     snaps = res["snapshots"][res["snapshot_sweeps"] > p["equil_sweeps"]]
     rows = [observer(s) for s in snaps]
     out = {"n_snapshots": len(rows)}

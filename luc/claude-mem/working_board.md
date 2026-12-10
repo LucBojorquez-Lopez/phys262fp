@@ -1,19 +1,26 @@
 # Working board
 
 Short list of what the Ising Agent is doing now. Luc: read freely; edit if you want to redirect me.
-Updated: 2026-12-08 10:05 EST
+Updated: 2026-12-08 22:45 EST
 
-## Now (updated 2026-12-08 00:40)
-- **Overnight sweep FINISHED 04:24** (Luc OK, 14 workers): `refine_ranges.py` → `output/refine_2026-12-08/`, 6696 dense + 1404 long low-T runs, all ok (D-022). Steps 1–3 DONE (11:40): catalogue doc and dashboard updated to the combined data (7105 equilibrated three-species runs, same outcomes); waiting for Luc's review.
-- **Snapshots as triangles + energy trace next to every pattern** (Luc, D-022): DONE 00:58 (galleries, strips, dashboard, catalogue 0.4).
-- **Dashboard of the catalogue (D-021): IN PROGRESS**, resumed 18:54 at Luc's request (at 18:34 he had asked for direct figure links, which I gave). Plan and progress: `dashboard_build_2026-12-07.md`. **23:43: page written**; waiting for its first check (runs when the page is opened), then fix and hand over. Autocompact window set to 1M tokens (Luc, 23:31). Luc's two physics questions (V_GG and E clumping; negative T) answered 23:3x–23:4x, see run log.
-- **Outcome gallery (Luc, D-020): DONE, waiting on Luc's review.**
-  - Document: **`luc/claude-mem/outcome_catalogue_2026-12-07.md`**. For each of the 28 outcomes (3 at 1:1, 9 at 1:1:1, 16 at 2:2:1): picture strip, what it looks like and why, ideal and measured A*_X vectors, ε/T limits, example runs. Also patterns, caveats and files.
-  - Code: `outcomes.py` + `test_outcomes.py` (7/7 pass). Luc chose Q1–Q4 (15:25) and the hub split by end order (16:15).
-  - Figures: `output/outcomes_2026-12-07/analysis/outcomes/` (gitignored), with `rows/` (28 strips), maps, galleries and `review/`.
-  - Open offers: rename "c between them" → "c dispersed in both" when the hub is scarce; copy the figures to a committed folder.
-- Dec 7, earlier: analysis touch-ups done (D-018 item 15).
-- Uncommitted for Luc: `analyze_overnight.py`, `test_analyze_overnight.py`, `extra_compositions.py`, `outcomes.py`, `luc/claude-mem/`.
+## Now (updated 2026-12-08 22:45 EST — prepared for compaction)
+
+**Live thread: biology-grounded modelling, heading for budding.** Start from
+`model_assumptions_2026-12-08.md` (sections A–H) and the LIVE THREAD section of
+`compaction_board.md`.
+
+- **Luc supplied physical inputs and three classic kinetics references** (Kawasaki 1978/1979, Binder 1977). His rule: *"It's okay if some things aren't clear; Note it, rather than assuming something without telling me."* Source documents and the notes derived from them were removed from the repo on 2026-12-09; physical inputs now come from Luc directly, in chat.
+- **D-028 budding demonstration DONE** (scope was a demonstration, not a study): triangular lattice added to the engine, `budding_demo.py` + `budding_figure.py`, `output/budding_demo_2026-12-08/`.
+- **Lattice decided: back to honeycomb, one site = one molecule.** A coarser site (one site = a cluster) cannot represent a 1-in-20 minority species.
+- **Checked:** the supplied interaction ordering always gives islands; eps_GP alone decides where the minority species goes. Figure `refine_2026-12-08/analysis/review/ordering_regimes.png`.
+- **Waiting on Luc:** (a) answer to "re-run the budding demo on honeycomb at a point on the eps_GP = 0 line?"; (b) the geometric numbers he has not yet sourced (particle radius, lattice spacing, copies per shell, the 1:20 ratio, kappa); (c) review of all uncommitted code; (d) the dashboard's first check when he opens it.
+- **A second session exists**, the Catalog Agent (`phys262fp-8b`). It is read-only on the catalogue and dashboard until Luc assigns them. Ownership split is in the compaction board.
+
+### Finished earlier on Dec 8 (do not relaunch)
+Refine sweep folded in (7105 equilibrated three-species runs); nesting check; D-023 onion runs;
+D-024/D-025/D-026 Jeremy's case on three lattices with two independent engines, **which agree**;
+D-027 local-swaps-only. Catalogue doc (D-020) and dashboard (D-021) are written and awaiting
+Luc's review; the dashboard has not been opened yet, so its own check has never run.
 
 ## Earlier (2026-12-04 17:52)
 - **Sweep FINISHED at 17:32 and fully analysed**: all 18 375 runs ok (canonical 7875, grand canonical 10 500), 0 errors. Nothing is running.

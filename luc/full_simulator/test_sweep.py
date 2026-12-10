@@ -46,6 +46,43 @@ def test_seeds_and_ids():
     print("seeds and run ids: deterministic, and distinct across replicas, base seeds and parameters")
 
 
+def test_ids_unchanged_by_lattice_field():
+    """Params.lattice (added 2026-12-08) must not change the id or seed of a honeycomb run:
+    compare with the formulas as they were before the field existed."""
+    import hashlib
+    import json
+    from dataclasses import asdict
+    p = replace(SMALL, T=0.5)
+    old = {k: v for k, v in asdict(p).items() if k != "lattice"}
+    old_id = hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest()[:12]
+    base = old.pop("seed")
+    old_seed = int.from_bytes(hashlib.sha256(json.dumps([old, base, 0], sort_keys=True).encode())
+                              .digest()[:4], "little")
+    assert sweep.run_id(p) == old_id and sweep.derive_seed(p, 0) == old_seed
+    sq = replace(p, lattice="square")
+    assert sweep.run_id(sq) != old_id and sweep.derive_seed(sq, 0) != old_seed
+    print("lattice field: honeycomb run ids and seeds unchanged; square runs get their own")
+
+
+def test_old_summary_without_lattice_column():
+    """A summary.csv written before the lattice field existed still loads, as honeycomb."""
+    import csv
+    jobs = sweep.grid(SMALL, {"T": [0.5]})
+    with tempfile.TemporaryDirectory() as tmp:
+        sweep.run_sweep(jobs, tmp, n_workers=1, verbose=False)
+        path = Path(tmp) / "summary.csv"
+        with open(path, newline="") as f:
+            rows = list(csv.DictReader(f))
+        old_cols = [c for c in sweep.CSV_COLUMNS if c != "lattice"]
+        with open(path, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=old_cols, extrasaction="ignore")
+            w.writeheader()
+            w.writerows(rows)
+        table = sweep.load_summary(tmp)
+        assert list(table["lattice"]) == ["honeycomb"] and table["T"][0] == 0.5
+    print("old summaries (no lattice column) load, as honeycomb")
+
+
 def test_parallel_matches_serial_and_resumes():
     jobs = sweep.grid(SMALL, {"T": [0.3, 0.6], ("x_G", "x_P"): [(0.3, 0.1), (0.2, 0.2)]})
     with tempfile.TemporaryDirectory() as tmp:
@@ -107,8 +144,9 @@ def test_deadline_stops_and_resumes():
 
 if __name__ == "__main__":
     t_all = time.time()
-    for test in (test_grid_and_ternary, test_seeds_and_ids, test_failed_run_is_reported,
-                 test_parallel_matches_serial_and_resumes, test_deadline_stops_and_resumes):
+    for test in (test_grid_and_ternary, test_seeds_and_ids, test_ids_unchanged_by_lattice_field,
+                 test_old_summary_without_lattice_column, test_failed_run_is_reported, test_parallel_matches_serial_and_resumes,
+                 test_deadline_stops_and_resumes):
         t0 = time.time()
         test()
         print(f"  [{test.__name__} passed in {time.time() - t0:.1f} s]\n")

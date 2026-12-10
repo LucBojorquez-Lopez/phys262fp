@@ -28,6 +28,9 @@ at one even distance alone cannot equilibrate a canonical run (run() refuses tha
 Lattice: brick-wall storage of the honeycomb, as in latticemodel.py, periodic in both
 directions. n_rows and n_cols must be even. Site (r, c) has flat index r * n_cols + c and
 neighbours (r+1, c), (r-1, c), plus (r, c+1) if r + c is even, else (r, c-1).
+Params.lattice = "square" swaps in the periodic square lattice instead (added 2026-12-08 to
+check this code against jeremy/abv_mc.py): same flat index, neighbours (r+-1, c) and (r, c+-1).
+The square lattice is bipartite too, so the rule about even-distance swaps applies to both.
 
 Usage:
     import full_simulator as fs
@@ -48,6 +51,11 @@ G, P, E = 0, 1, 2
 STATE_NAMES = ("G", "P", "E")
 MOVE_NAMES = ("flip", "local_swap", "nonlocal_swap")
 
+# Lattice name -> is it bipartite? Only a bipartite lattice has the property that a swap over an
+# even graph distance never changes sublattice; the triangular lattice contains triangles, so it
+# is not bipartite and that restriction does not apply to it.
+LATTICES = {"honeycomb": True, "square": True, "triangular": False}
+
 
 # =============================================================================
 # 1. PARAMETERS
@@ -56,9 +64,14 @@ MOVE_NAMES = ("flip", "local_swap", "nonlocal_swap")
 @dataclass
 class Params:
     """Everything a run depends on. See the module docstring for the conventions."""
-    # Lattice: N = n_rows * n_cols sites. n_rows even and >= 4, n_cols even and >= 2.
+    # Lattice: N = n_rows * n_cols sites. n_rows even and >= 4, n_cols even and >= 2
+    # (>= 4 on the square lattice).
     n_rows: int = 64
     n_cols: int = 64
+    # "honeycomb" (3 neighbours), "square" (4) or "triangular" (6). Left out of run ids and seeds
+    # while it is "honeycomb", so every earlier run keeps its id and seed (sweep.run_id,
+    # sweep.derive_seed). The triangular lattice is the array the assembly units really sit on.
+    lattice: str = "honeycomb"
 
     # "grand_canonical" or "canonical"
     ensemble: str = "grand_canonical"
@@ -100,6 +113,13 @@ def validate(p):
     """Raise ValueError if the parameters are inconsistent."""
     if p.n_rows % 2 or p.n_cols % 2 or p.n_rows < 4 or p.n_cols < 2:
         raise ValueError("n_rows must be even and >= 4; n_cols must be even and >= 2")
+    if p.lattice not in LATTICES:
+        raise ValueError(f"lattice must be one of {sorted(LATTICES)}")
+    if p.lattice in ("square", "triangular") and p.n_cols < 4:
+        raise ValueError(f"the {p.lattice} lattice needs n_cols >= 4 (distinct left and right "
+                         f"neighbours)")
+    if p.lattice == "triangular" and p.n_rows < 4:
+        raise ValueError("the triangular lattice needs n_rows >= 4")
     if p.ensemble not in ("grand_canonical", "canonical"):
         raise ValueError("ensemble must be 'grand_canonical' or 'canonical'")
     probs = (p.p_flip, p.p_local_swap, p.p_nonlocal_swap)
@@ -123,11 +143,12 @@ def validate(p):
         raise ValueError("box must divide n_rows and n_cols")
     if not 1 <= p.swap_d_min <= p.swap_d_max:
         raise ValueError("need 1 <= swap_d_min <= swap_d_max")
-    if (p.ensemble == "canonical" and p.p_nonlocal_swap == 0
+    if (p.ensemble == "canonical" and p.p_nonlocal_swap == 0 and LATTICES[p.lattice]
             and p.swap_d_min == p.swap_d_max and p.swap_d_min % 2 == 0):
-        raise ValueError("swaps over one even distance never change sublattice (the honeycomb "
-                         "is bipartite), so a canonical run with only these swaps cannot "
-                         "equilibrate: include an odd distance or some nonlocal swaps")
+        raise ValueError(f"swaps over one even distance never change sublattice (the "
+                         f"{p.lattice} lattice is bipartite), so a canonical run with only "
+                         f"these swaps cannot equilibrate: include an odd distance or some "
+                         f"nonlocal swaps")
 
 
 def energy_tables(p):
@@ -150,15 +171,25 @@ def energy_tables(p):
 class Lattice:
     n_rows: int
     n_cols: int
-    nbr: np.ndarray        # (N, 3) neighbour indices
-    bonds: np.ndarray      # (3N/2, 2) every bond once
+    nbr: np.ndarray        # (N, z) neighbour indices: z = 3 (honeycomb) or 4 (square)
+    bonds: np.ndarray      # (zN/2, 2) every bond once
     xy: np.ndarray         # (N, 2) plot coordinates, bond length 1
     box_size: tuple        # (Lx, Ly) of the periodic cell in plot coordinates
 
 
-def build_lattice(n_rows, n_cols):
-    """Periodic honeycomb in brick-wall storage. Plot coordinates match
-    latticemodel.makehoneycombgrid: x = r * sqrt(3)/2, y = 1.5 c + 0.5 if r + c is even."""
+def build_lattice(n_rows, n_cols, kind="honeycomb"):
+    """Periodic honeycomb in brick-wall storage (default). Plot coordinates match
+    latticemodel.makehoneycombgrid: x = r * sqrt(3)/2, y = 1.5 c + 0.5 if r + c is even.
+    kind="square": the periodic square lattice, neighbours (r+1, c), (r-1, c), (r, c+1),
+    (r, c-1) in that order, plot coordinates x = r, y = c.
+    kind="triangular": the periodic triangular lattice (6 neighbours), the array the assembly
+    units sit on; see _build_triangular."""
+    if kind == "square":
+        return _build_square(n_rows, n_cols)
+    if kind == "triangular":
+        return _build_triangular(n_rows, n_cols)
+    if kind != "honeycomb":
+        raise ValueError(f"lattice must be one of {sorted(LATTICES)}")
     N = n_rows * n_cols
     nbr = np.empty((N, 3), dtype=np.int64)
     xy = np.empty((N, 2))
@@ -176,6 +207,40 @@ def build_lattice(n_rows, n_cols):
             xy[i] = (r * np.sqrt(3) / 2, 1.5 * c + (0.5 if even else 0.0))
     return Lattice(n_rows, n_cols, nbr, np.array(bonds, dtype=np.int64), xy,
                    (n_rows * np.sqrt(3) / 2, 1.5 * n_cols))
+
+
+def _build_square(n_rows, n_cols):
+    """Periodic square lattice, same flat index r * n_cols + c; every bond once (to the
+    next row and to the next column)."""
+    r, c = np.divmod(np.arange(n_rows * n_cols), n_cols)
+    nbr = np.stack([((r + 1) % n_rows) * n_cols + c, ((r - 1) % n_rows) * n_cols + c,
+                    r * n_cols + (c + 1) % n_cols, r * n_cols + (c - 1) % n_cols], axis=1).astype(np.int64)
+    bonds = np.concatenate([np.stack([r * n_cols + c, nbr[:, 0]], axis=1),
+                            np.stack([r * n_cols + c, nbr[:, 2]], axis=1)]).astype(np.int64)
+    xy = np.stack([r, c], axis=1).astype(float)
+    return Lattice(n_rows, n_cols, nbr, bonds, xy, (float(n_rows), float(n_cols)))
+
+
+def _build_triangular(n_rows, n_cols):
+    """Periodic triangular lattice (6 neighbours), same flat index r * n_cols + c. Stored on a
+    sheared square grid: the lattice vectors are a1 = (1, 0) and a2 = (1/2, sqrt(3)/2), so the
+    neighbours of (r, c) are (r+-1, c), (r, c+-1) and (r+1, c-1), (r-1, c+1), all at distance 1.
+    Each site's own cell is a hexagon, which is why this is the right array for assembly units
+    that form hexamers. Not bipartite (it contains triangles). Every bond once: the three
+    forward directions (r+1, c), (r, c+1), (r+1, c-1), giving 3N bonds."""
+    r, c = np.divmod(np.arange(n_rows * n_cols), n_cols)
+    i = r * n_cols + c
+
+    def at(dr, dc):
+        return ((r + dr) % n_rows) * n_cols + (c + dc) % n_cols
+
+    nbr = np.stack([at(1, 0), at(-1, 0), at(0, 1), at(0, -1), at(1, -1), at(-1, 1)],
+                   axis=1).astype(np.int64)
+    bonds = np.concatenate([np.stack([i, at(1, 0)], axis=1),
+                            np.stack([i, at(0, 1)], axis=1),
+                            np.stack([i, at(1, -1)], axis=1)]).astype(np.int64)
+    xy = np.stack([r + 0.5 * c, c * np.sqrt(3) / 2], axis=1).astype(float)
+    return Lattice(n_rows, n_cols, nbr, bonds, xy, (float(n_rows), n_cols * np.sqrt(3) / 2))
 
 
 def initial_state(p, rng):
@@ -217,7 +282,7 @@ def delta_flip(i, new, s, nbr, V, h):
     """Energy change if site i changes from its state to `new`."""
     old = s[i]
     dE = h[new] - h[old]
-    for k in range(3):
+    for k in range(nbr.shape[1]):
         sk = s[nbr[i, k]]
         dE += V[new, sk] - V[old, sk]
     return dE
@@ -230,7 +295,7 @@ def delta_swap(i, j, s, nbr, V):
     a = s[i]
     b = s[j]
     dE = 0.0
-    for k in range(3):
+    for k in range(nbr.shape[1]):
         m = nbr[i, k]
         if m != j:
             dE += V[b, s[m]] - V[a, s[m]]
@@ -253,7 +318,7 @@ def _bfs(nbr, src, d_max, dist, queue):
         head += 1
         if dist[u] == d_max:
             continue
-        for k in range(3):
+        for k in range(nbr.shape[1]):
             v = nbr[u, k]
             if dist[v] < 0:
                 dist[v] = dist[u] + 1
@@ -411,7 +476,7 @@ def block_error(x, n_blocks=20):
 def run(p, verbose=True):
     """Run one simulation. Returns a dict of arrays and summary numbers (see `save`)."""
     validate(p)
-    lat = build_lattice(p.n_rows, p.n_cols)
+    lat = build_lattice(p.n_rows, p.n_cols, p.lattice)
     N = p.n_rows * p.n_cols
     V, h = energy_tables(p)
     part_ptr, part_idx = swap_partner_table(lat.nbr, p.swap_d_min, p.swap_d_max)

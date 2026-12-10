@@ -279,6 +279,165 @@ def test_exact_canonical():
           f"match on the 8-site lattice)")
 
 
+def test_square_geometry():
+    """lattice="square" (added 2026-12-08): 4 distinct symmetric neighbours, 2N unique bonds,
+    bipartite, bond length 1; the honeycomb default is unchanged."""
+    for n_rows, n_cols in [(4, 4), (6, 4), (8, 8), (16, 12)]:
+        lat = fs.build_lattice(n_rows, n_cols, "square")
+        N = n_rows * n_cols
+        assert lat.nbr.shape == (N, 4)
+        for i in range(N):
+            assert len(set(lat.nbr[i].tolist())) == 4 and i not in lat.nbr[i]
+            for j in lat.nbr[i]:
+                assert i in lat.nbr[j]
+        bset = {frozenset(b) for b in lat.bonds.tolist()}
+        assert len(lat.bonds) == 2 * N == len(bset)
+        assert bset == {frozenset((i, int(j))) for i in range(N) for j in lat.nbr[i]}
+        parity = (np.arange(N) // n_cols + np.arange(N) % n_cols) % 2
+        assert np.all(parity[lat.bonds[:, 0]] != parity[lat.bonds[:, 1]])      # bipartite
+        Lx, Ly = lat.box_size
+        d = lat.xy[:, None, :] - lat.xy[None, :, :]
+        d[..., 0] -= Lx * np.round(d[..., 0] / Lx)
+        d[..., 1] -= Ly * np.round(d[..., 1] / Ly)
+        dist = np.hypot(d[..., 0], d[..., 1])
+        A = np.zeros((N, N), bool)
+        A[lat.bonds[:, 0], lat.bonds[:, 1]] = True
+        A |= A.T
+        assert np.allclose(dist[A], 1.0)
+        assert dist[~A & ~np.eye(N, dtype=bool)].min() > 1.4                    # sqrt(2)
+    honey = fs.build_lattice(8, 6)
+    assert np.array_equal(honey.nbr, fs.build_lattice(8, 6, "honeycomb").nbr)
+    print("square geometry: every site has 4 distinct, symmetric neighbours; 2N unique bonds; "
+          "bipartite; bond length 1; non-neighbours >= sqrt(2) apart; honeycomb default unchanged")
+
+
+def test_square_energy_changes():
+    rng = np.random.default_rng(11)
+    lat = fs.build_lattice(8, 6, "square")
+    N = lat.nbr.shape[0]
+    A = rng.normal(size=(3, 3))
+    V, h = (A + A.T) / 2, rng.normal(size=3)
+    s = rng.integers(0, 3, N).astype(np.int8)
+    worst = [0.0, 0.0, 0.0]
+    for trial in range(6000):
+        kind = trial % 3
+        E0 = fs.total_energy(s, lat.bonds, V, h)
+        t = s.copy()
+        if kind == 0:
+            i = int(rng.integers(N))
+            new = (int(s[i]) + 1 + int(rng.integers(2))) % 3
+            dE = fs.delta_flip(i, new, s, lat.nbr, V, h)
+            t[i] = new
+        else:
+            i = int(rng.integers(N))
+            j = int(lat.nbr[i, rng.integers(4)]) if kind == 1 else int(rng.integers(N))
+            dE = fs.delta_swap(i, j, s, lat.nbr, V)
+            t[i], t[j] = s[j], s[i]
+        worst[kind] = max(worst[kind], abs(fs.total_energy(t, lat.bonds, V, h) - E0 - dE))
+        if rng.random() < 0.5:
+            s = t
+    assert max(worst) < 1e-10
+    print(f"square energy changes: flip, local swap and nonlocal swap match a full recomputation "
+          f"(2000 moves each; max error {max(worst):.1e})")
+
+
+def test_square_exact_canonical():
+    """Canonical MC on the 4x4 square lattice against exact enumeration, including the couplings
+    of Jeremy's case (V_GP -1.25, V_PP -2) used to compare with jeremy/abv_mc.py."""
+    rng = np.random.default_rng(13)
+    cases = [("4x4 square, 6 G / 3 P / 7 E, T=0.6, V_GP -0.4, V_PP -0.7", (6, 3), (-0.4, -0.7), 0.6),
+             ("4x4 square, 4 G / 4 P / 8 E, T=0.5, V_GP -1.25, V_PP -2", (4, 4), (-1.25, -2.0), 0.5)]
+    lat = fs.build_lattice(4, 4, "square")
+    N = 16
+    worst_z = 0.0
+    for label, (nG, nP), (vgp, vpp), T in cases:
+        V, h = standard_tables(vgp, vpp, ensemble="canonical")
+        confs = canonical_configs(N, nG, nP)
+        w, ex = exact(confs, lat, V, h, T)
+        s0 = confs[rng.integers(len(confs))].copy()
+        print(f"  canonical, {label} ({len(confs)} configurations):")
+        for k, (mix, (pf, pl)) in enumerate(CANONICAL_MIXES.items()):
+            obs, _ = mc(lat, V, h, T, pf, pl, s0, 300_000, 2, seed=300 + k)
+            assert np.all(obs["N_G"] == nG) and np.all(obs["N_P"] == nP)
+            zE = z_score(obs["E"], ex["E"])
+            worst_z = max(worst_z, abs(zE))
+            print(f"    {mix:24s} <E> = {obs['E'].mean():+.4f} vs exact {ex['E']:+.4f}, z = {zE:+5.2f}")
+            assert abs(zE) < Z_MAX, (label, mix, zE)
+    print(f"square lattice, canonical vs exact enumeration: all mixes pass (worst |z| = {worst_z:.2f})")
+
+
+def test_triangular_geometry():
+    """lattice="triangular" (added 2026-12-08): 6 distinct symmetric neighbours, 3N unique bonds,
+    all of length 1, and NOT bipartite (it contains triangles, unlike the other two lattices)."""
+    for n_rows, n_cols in [(4, 4), (6, 4), (8, 8), (12, 10)]:
+        lat = fs.build_lattice(n_rows, n_cols, "triangular")
+        N = n_rows * n_cols
+        assert lat.nbr.shape == (N, 6)
+        for i in range(N):
+            assert len(set(lat.nbr[i].tolist())) == 6 and i not in lat.nbr[i]
+            for j in lat.nbr[i]:
+                assert i in lat.nbr[j]
+        bset = {frozenset(b) for b in lat.bonds.tolist()}
+        assert len(lat.bonds) == 3 * N == len(bset)
+        assert bset == {frozenset((i, int(j))) for i in range(N) for j in lat.nbr[i]}
+        # every bond has length 1 in the triangular metric |dr a1 + dc a2|^2 = dr^2 + dr dc + dc^2,
+        # minimised over periodic images
+        rr, cc = np.divmod(np.arange(N), n_cols)
+        for i, j in lat.bonds.tolist():
+            dr, dc = int(rr[i] - rr[j]), int(cc[i] - cc[j])
+            d2 = min((dr + k * n_rows) ** 2 + (dr + k * n_rows) * (dc + l * n_cols)
+                     + (dc + l * n_cols) ** 2
+                     for k in (-1, 0, 1) for l in (-1, 0, 1))
+            assert d2 == 1, (i, j, d2)
+        # not bipartite: (r,c), (r+1,c) and (r,c+1) form a triangle
+        i = 0
+        a, b = int(lat.nbr[i, 0]), int(lat.nbr[i, 2])
+        assert b in lat.nbr[a].tolist(), "triangular lattice should contain triangles"
+        assert fs.LATTICES["triangular"] is False
+    # the other two are bipartite, and the honeycomb default is untouched
+    for kind in ("honeycomb", "square"):
+        lat = fs.build_lattice(8, 6, kind)
+        parity = (np.arange(48) // 6 + np.arange(48) % 6) % 2
+        assert np.all(parity[lat.bonds[:, 0]] != parity[lat.bonds[:, 1]])
+        assert fs.LATTICES[kind] is True
+    print("triangular geometry: 6 distinct, symmetric neighbours; 3N unique bonds of length 1; "
+          "contains triangles, so not bipartite; the other two lattices still are")
+
+
+def test_triangular_exact_canonical():
+    """Canonical MC on a small triangular lattice against exact enumeration, with the interaction
+    ordering supplied by Luc (|V_GG| > |V_GP| > |V_PP|)."""
+    rng = np.random.default_rng(17)
+    lat = fs.build_lattice(4, 4, "triangular")
+    N = 16
+    V, h = standard_tables(-0.64, -0.45, ensemble="canonical")
+    confs = canonical_configs(N, 5, 2)
+    w, ex = exact(confs, lat, V, h, 0.6)
+    s0 = confs[rng.integers(len(confs))].copy()
+    worst = 0.0
+    print(f"  canonical, 4x4 triangular, 5 G / 2 P / 9 E, T=0.6 ({len(confs)} configurations):")
+    for k, (mix, (pf, pl)) in enumerate(CANONICAL_MIXES.items()):
+        obs, _ = mc(lat, V, h, 0.6, pf, pl, s0, 300_000, 2, seed=400 + k)
+        assert np.all(obs["N_G"] == 5) and np.all(obs["N_P"] == 2)
+        zE = z_score(obs["E"], ex["E"])
+        worst = max(worst, abs(zE))
+        print(f"    {mix:24s} <E> = {obs['E'].mean():+.4f} vs exact {ex['E']:+.4f}, z = {zE:+5.2f}")
+        assert abs(zE) < Z_MAX, (mix, zE)
+    # distance-2 swaps alone DO equilibrate here: the lattice is not bipartite, so validate()
+    # must not raise (it does for the honeycomb and square lattices)
+    kw = dict(ensemble="canonical", p_flip=0.0, p_local_swap=1.0, p_nonlocal_swap=0.0,
+              swap_d_min=2, swap_d_max=2, n_rows=8, n_cols=8, box=4)
+    fs.validate(fs.Params(lattice="triangular", **kw))
+    for kind in ("honeycomb", "square"):
+        try:
+            fs.validate(fs.Params(lattice=kind, **kw))
+        except ValueError:
+            continue
+        raise AssertionError(f"{kind} is bipartite; even-distance swaps should be refused")
+    print(f"triangular, canonical vs exact enumeration: all mixes pass (worst |z| = {worst:.2f}); "
+          f"even-distance swaps allowed here but still refused on the bipartite lattices")
+
+
 def test_noninteracting_limit():
     """With all bond energies 0, sites are independent: x_a = exp(-h_a/T) / sum_b exp(-h_b/T)."""
     p = fs.Params(n_rows=32, n_cols=32, V_GG=0.0, V_GP=0.0, V_PP=0.0, h_G=0.3, h_P=-0.2,
@@ -485,7 +644,9 @@ if __name__ == "__main__":
     for test in (test_geometry, test_swap_partners, test_energy_changes, test_box_histogram,
                  test_validation, test_even_distance_freezes_sublattices, test_run_driver,
                  test_plotting_smoke, test_noninteracting_limit, test_exact_grand_canonical,
-                 test_exact_canonical, test_exact_distance_swaps):
+                 test_exact_canonical, test_exact_distance_swaps, test_square_geometry,
+                 test_square_energy_changes, test_square_exact_canonical,
+                 test_triangular_geometry, test_triangular_exact_canonical):
         t0 = time.time()
         test()
         print(f"  [{test.__name__} passed in {time.time() - t0:.1f} s]\n")

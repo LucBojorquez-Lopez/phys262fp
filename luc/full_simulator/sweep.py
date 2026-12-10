@@ -108,10 +108,19 @@ def ternary_grid(step, corners=False, edges=True):
     return out
 
 
+def _identity(p):
+    """The parameters that identify a run. `lattice` (added 2026-12-08) is left out while it
+    is "honeycomb", so every honeycomb run keeps the id and seed it had before the field existed."""
+    d = asdict(p)
+    if d.get("lattice") == "honeycomb":
+        d.pop("lattice")
+    return d
+
+
 def derive_seed(p, replica):
     """Seed for one run: a hash of its parameters (without the seed), the base seed in
     p.seed, and the replica number. Fits numba's 32-bit seed."""
-    d = asdict(p)
+    d = _identity(p)
     base_seed = d.pop("seed")
     key = json.dumps([d, base_seed, replica], sort_keys=True).encode()
     return int.from_bytes(hashlib.sha256(key).digest()[:4], "little")
@@ -119,7 +128,7 @@ def derive_seed(p, replica):
 
 def run_id(p):
     """Short identifier from all parameters, the seed included."""
-    return hashlib.sha256(json.dumps(asdict(p), sort_keys=True).encode()).hexdigest()[:12]
+    return hashlib.sha256(json.dumps(_identity(p), sort_keys=True).encode()).hexdigest()[:12]
 
 
 # =============================================================================
@@ -252,7 +261,7 @@ def run_sweep(jobs, out_dir, replicas=1, n_workers=None, overwrite=False, verbos
 # Reading results back
 # =============================================================================
 
-STRING_COLUMNS = {"run_id", "status", "ensemble"}
+STRING_COLUMNS = {"run_id", "status", "ensemble", "lattice"}
 INT_COLUMNS = {"point", "replica"} | {f.name for f in fields(fs.Params) if f.type is int}
 
 
@@ -264,6 +273,9 @@ def load_summary(out_dir):
         rows = list(csv.DictReader(f))
     cols = {}
     for key in CSV_COLUMNS:
+        if key == "lattice" and rows and key not in rows[0]:   # written before 2026-12-08
+            cols[key] = np.array(["honeycomb"] * len(rows))
+            continue
         vals = [r[key] for r in rows]
         if key in STRING_COLUMNS:
             cols[key] = np.array(vals)

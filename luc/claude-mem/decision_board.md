@@ -5,6 +5,83 @@ Each entry records who decided. "Ising Agent (default)" means I picked a sensibl
 
 ---
 
+## D-028: Budding demonstration
+- **Date:** 2026-12-08, 20:30 to 21:35
+- **Luc:** added five papers and proposed modelling budding — curvature accumulating per G-G bond until closure, with a membrane bending penalty (kappa). Asked what I think, how to do it, and what is genuinely new.
+- **Luc's choices (AskUserQuestion):** triangular lattice (z = 6); per-cluster parametric model; grand canonical with the species ratio held near 1:20; **scope = demonstration only** (no parameter scans).
+- **Corrections I made to the proposal, with reasons** (all in `paper_notes_2026-12-08.md`):
+  - solid angle is **per site, not per bond** — the angle a patch subtends is exactly its area over R^2; a bond count undercounts precisely at the rim, which is the part that matters;
+  - the Helfrich energy of a cap held at its preferred radius is **linear in area**, so kappa only shifts the chemical potential and **cannot by itself make a barrier** (for a closed shell it is 8*pi*kappa, independent of radius). A quadratic cost belongs to the *mismatch* between adopted and preferred curvature, which this tier does not model. So kappa does not appear in the demonstration at all, deliberately;
+  - the barrier is **entirely in the rim**, whose length peaks at half coverage — and the rim is exactly what our wetting rule already characterises, so the flat catalogue feeds straight in;
+  - **closure at 4*pi contradicts the data** (reported coverage 40-67% with a permanent gap, bracketing the hemisphere), so arrest should be a result, not a stopping rule;
+  - fission is a change of topology and is outside any flat-lattice model; said so rather than fudged.
+- **Code (mine, uncommitted):**
+  - `full_simulator.py`: `lattice="triangular"` (6 neighbours, 3N bonds, hexagonal cells), `LATTICES` map recording which lattices are bipartite. **The even-distance-swap guard now fires only for bipartite lattices** — the triangular lattice contains triangles, so that restriction does not apply to it; this was a real correctness issue.
+  - `test_full_simulator.py`: `test_triangular_geometry` and `test_triangular_exact_canonical` (4x4 triangular vs exact enumeration over 240 240 arrangements, all three move mixes, worst |z| = 0.72; also checks the bipartite guard both ways). All five suites pass: 17 / 7 / 5 / 7 / 9.
+  - `budding_demo.py` and `budding_figure.py` (new). Constants at the top of the demo; caveats listed at the bottom of it.
+- **Results** (`output/budding_demo_2026-12-08/`, 6000 sweeps, one seed): 47 buds released against a control that condenses into one blob filling the box (5.9 shells); release coverage mean 0.56; **P depleted 16x in the buds** (0.003 vs 0.048 imposed). Panel (c) shows the critical size moving into the reported 40-67% band as the driving force falls.
+- **Status:** DONE and shown to Luc. Not a scan, not averaged, single seed.
+
+## D-027: Local swaps only (our engine, square lattice)
+- **Date:** 2026-12-08, 19:5x to 19:44
+- **Luc:** "Can we run it with ours, at 100% local swapping?"
+- **My defaults (Ising Agent; reversible):**
+  - "it" taken as the run just compared, i.e. our engine on the square lattice at the 80 points of D-024 (offer the honeycomb too);
+  - p_local_swap 1.0 (nearest neighbours, swap_d 1..1), p_nonlocal_swap 0; otherwise as D-026 (45 000 + 10 000 sweeps, 64×64, 14 workers);
+  - `jeremy_case.py --p-local` (new option; the default keeps the 50/50 runs' ids, checked).
+- **Expectation:** same equilibrium (the exact 4×4 test already covers local-only moves), much slower coarsening (diffusion), so more drifting runs and more interface at T 0.335.
+- **Status:** ran 19:44–19:48, 80/80 ok; comparison in `output/our_square_local_2026-12-08/comparison/` (`traces_three_move_sets.png`, `ternary_square_local_T*.png`, `energy_local_vs_mixed.png`).
+- **Result:** same states but far slower coarsening.
+  - Drift |z| > 3: 22/40 at T 0.335 and 14/40 at T 0.5 (vs 1 and 3 for 50/50).
+  - Dense/empty boundary per site: 2.7× (T 0.335) and 1.5× (T 0.5) that of 50/50.
+  - Energy higher at 36/40 and 35/40 points (median +0.039 and +0.026 per site, up to +0.26 on the P–E edge, where P blocks freeze); never meaningfully lower.
+  - Traces: 50/50 and Jeremy's settle in about 2 000 sweeps; local-only is still falling at 55 000.
+  - Pictures: labyrinths and small droplets. Near the vacancy corner every small P droplet carries a G coat.
+
+## D-026: A square-lattice option in our engine, to check it against Jeremy's
+- **Date:** 2026-12-08, 19:30 to 19:50
+- **Luc (19:3x):** "I wanted to run it using our simulation, at those parameters, just to make sure that ours and Jeremy's agrees". Then: "the honeycomb from before, that was run using our engine, right?" Yes: every honeycomb run used `full_simulator.py`; only D-025 used Jeremy's engine.
+- **Code changes (mine; uncommitted, for Luc's review; reversible):**
+  - `full_simulator.py`: `Params.lattice = "honeycomb"` (or `"square"`); `build_lattice(n_rows, n_cols, kind)`, with the honeycomb branch unchanged and a new `_build_square` (neighbours (r±1, c), (r, c±1); bonds to the next row and the next column). The three neighbour loops in the numba kernels (`delta_flip`, `delta_swap`, `_bfs`) go over `nbr.shape[1]` instead of 3. `validate()` checks the lattice name and requires n_cols ≥ 4 on the square lattice. Docstring updated;
+  - `sweep.py`: `_identity()` leaves `lattice` out of run ids and seeds while it is `"honeycomb"`, so every earlier run keeps its id and seed. `lattice` is a text column in `load_summary`, and summaries written before the field read as honeycomb;
+  - `observables.py`: `run_observables` builds the run's own lattice (missing field = honeycomb). `analyze_overnight.py` is unchanged and stays honeycomb-only (its gallery layout assumes the honeycomb);
+  - `jeremy_case.py --lattice square`.
+- **Tests:**
+  - new: `test_square_geometry`, `test_square_energy_changes`, `test_square_exact_canonical` (4×4 square vs exact enumeration, including V_GP −1.25 / V_PP −2 at T 0.5), `test_ids_unchanged_by_lattice_field`, `test_old_summary_without_lattice_column`;
+  - all suites pass from scratch: full_simulator 15, sweep 7, observables 5, analyze_overnight 7, outcomes 9. The first sweep run failed on `load_summary` with the new text column; fixed.
+- **Checks:**
+  - an existing honeycomb run (ef5e12fdc478) re-runs bit-identical (energy, final state, snapshots) with the same id;
+  - the honeycomb job ids of `jeremy_case.py` equal the 80 files on disk;
+  - exact enumeration, 4×4 square, 4 G / 4 P / 8 E, T 0.5, your couplings: exact ⟨E⟩ −15.414. Jeremy's engine gives −15.423 ± 0.011 and −15.413 ± 0.009; ours gives −15.410 ± 0.009 (nonlocal only) and −15.423 ± 0.015 (50/50). All |z| < 1.
+- **Runs:** our engine, square lattice, the 80 points of D-024 (`output/our_square_case_2026-12-08/`, 14 workers): FINISHED 19:35–19:39, 80/80 ok. Comparison script `$SCR/square_case/compare_engines.py`; outputs in `comparison/`.
+- **Result: the engines agree.**
+  - Energy per site (last 10 000 sweeps): median |Δ| 0.0004 at both T, median Δ about 0; every point on y = x; better than 0.001 without vacancies.
+  - The largest gaps (up to 0.015) come from different stripe/droplet shapes, checked in pictures; neither engine is lower more often.
+  - Same measures: P–G mixing 0.54 vs 0.53 (T 0.335) and 0.74 vs 0.74 (T 0.5); G skin 2.06 vs 2.07 and 1.81 vs 1.82.
+  - Same nested states: E bubbles lined with G in P liquid; at x_E 0.78 a P droplet coated by G in vacancy (Jeremy's A-in-B onion), found by both engines.
+
+## D-025: The same case on the square lattice
+- **Date:** 2026-12-08, 19:18 to 19:26
+- **Luc:** "can we run both of those temperatures and same interaction energies, but on the square lattice?"
+- **My defaults (Ising Agent; each reversible, constants at the top of `luc/full_simulator/square_case.py`):**
+  - **engine:** Jeremy's `jeremy/abv_mc.py`, imported and run unmodified (`run_simulation`). Our simulator is honeycomb-only: its numba kernels loop over 3 neighbours, and a lattice field in Params would change every run id and seed. Changing committed core code for this did not seem worth it. Nothing is written into `jeremy/`: numba cache in scratch, no bytecode; checked with git status;
+  - **mapping:** his A = P (eAA 2), B = G (eBB 1), vacancy = E, eAB 1.25; T needs no conversion. Checked by recomputing his final energies with our couplings: they match exactly, with all three species present;
+  - **matched to our honeycomb runs:** same 40 compositions and T 0.5 / 0.335; L 64 (4096 sites; Jeremy uses 128); 55 000 sweeps, with the drift test on the last 10 000 and energy kept every 20 sweeps;
+  - **the one difference:** his moves are nonlocal swaps only. Ours are 50/50 local/nonlocal; same equilibrium, different speed;
+  - 14 workers, nice 10; output `output/square_case_2026-12-08/`.
+- **Status:** rehearsal passed (Jeremy's `test_delta_U`, counts, energies); launched 19:26, FINISHED 19:33, 80/80. Luc then said he meant OUR engine on the square lattice (D-026). This run is kept as the reference half of that comparison.
+
+## D-024: Jeremy's ABv case on our honeycomb
+- **Date:** 2026-12-08, 19:00 to 19:15
+- **Luc:** asked for "the images for the cases ran of T ~ 0.5, VGG = -1, VPP = -2, VPG ~ -1.25, everything else with empty is 0; at different densities". These are Jeremy's square-lattice scans, and the only stored images use V_GP = −1 (run log, 19:00). I offered honeycomb runs; **Luc: "Yes, run both temperatures on our honeycomb"**, then **"launch it on 14 workers"**.
+- **My defaults (Ising Agent; each reversible, constants at the top of `luc/full_simulator/jeremy_case.py`):**
+  - V_GG −1, V_PP −2, V_GP −1.25, couplings with E zero. Jeremy's A = our P, B = G, vacancy = E;
+  - Jeremy's 40 compositions (checked identical to `abv_ternary.all_compositions()`);
+  - T 0.5 as given, and 0.335, the same fraction of T_c: the honeycomb T_c is 0.669 × the square-lattice one;
+  - our standard 64×64 honeycomb and the long protocol (45 000 + 10 000 sweeps, 50/50 local/nonlocal swaps). Jeremy used L 128, nonlocal swaps only, 25 000 sweeps;
+  - output `output/jeremy_case_2026-12-08/`; figures by `$SCR/jeremy_case/analyse_jeremy_case.py`.
+- **Status:** launched 19:11 on 6 workers. At Luc's request I stopped it at 19:13 after 12 runs (finished runs are kept) and relaunched the remaining 68 on 14 workers: FINISHED 19:16:33, 80/80 ok. Results in the run log (Dec 8, 19:16–19:30); figures `output/jeremy_case_2026-12-08/analysis/ternary_T0.5.png` and `ternary_T0.335.png`.
+
 ## D-023: Onion runs at unequal amounts
 - **Date:** 2026-12-08, 17:00 to 17:15
 - **Luc:** asked whether the "wetting type" was reproduced, meaning one species entirely inside a second, with that pair inside the third. The nesting check found 2 closed onions and 99 striped ones (D-022, run log). I offered runs at unequal amounts; **Luc: "Yes, set them up!"**
